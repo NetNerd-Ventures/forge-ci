@@ -14,3 +14,6 @@ jobs:
       package-manager: npm
       prebuild: npm run build --workspace @example/ui
       rls-check-command: node scripts/check-rls-coverage.cjs
+    secrets:
+      app-id: ${{ secrets.FORGE_CI_APP_ID }}
+      app-private-key: ${{ secrets.FORGE_CI_APP_PRIVATE_KEY }}

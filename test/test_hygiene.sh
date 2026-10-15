@@ -11,6 +11,10 @@ for wf in gates open-pr cross-model-review migrate deploy-status promote; do
   assert_file ".github/workflows/$wf.yml" "workflow $wf exists"
   assert_contains "$(cat ".github/workflows/$wf.yml")" "forge-ci-ref:" "$wf declares forge-ci-ref"
 done
+# forge-ci is private: every checkout of it must carry the minted app token.
+for wf in gates cross-model-review migrate deploy-status; do
+  assert_contains "$(cat ".github/workflows/$wf.yml")" "token: \${{ steps.forge-ci-token.outputs.token }}" "$wf checks out forge-ci with the app token"
+done
 for wf in gates open-pr cross-model-review migrate deploy-status; do
   assert_file "test/fixtures/consumer-single-tier/.github/workflows/$wf.yml" "single-tier caller $wf"
 done

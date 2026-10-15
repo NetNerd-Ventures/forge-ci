@@ -15,3 +15,5 @@ jobs:
       vercel-projects: '[{"name":"web","id":"prj_example","paths":"apps/web/,package.json"}]'
     secrets:
       vercel-token: ${{ secrets.VERCEL_TOKEN }}
+      app-id: ${{ secrets.FORGE_CI_APP_ID }}
+      app-private-key: ${{ secrets.FORGE_CI_APP_PRIVATE_KEY }}
