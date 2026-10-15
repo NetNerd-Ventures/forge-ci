@@ -2,7 +2,8 @@
 
 Reusable GitHub Actions workflows + the scripts they run, consumed by other
 repos at a pinned tag (`uses: NetNerd-Ventures/forge-ci/.github/workflows/<wf>.yml@v1`).
-Public repo. Node 22, no npm dependencies, no `package.json`.
+Private repo (Actions access: organization); jobs that check it out mint
+a `forge-ci-app` token (README "Why this repo is private"). Node 22, no npm dependencies, no `package.json`.
 
 This file is also data: `scripts/cross-model-review.mjs` feeds a consumer's
 `<base>:CLAUDE.md` to the reviewing model as "project rules". Keep it short
@@ -45,7 +46,7 @@ push/PR. actionlint v1.7.7 pinned there; `.actionlint.yaml` is the config.
   scripts check forge-ci out at that ref. `test/test_hygiene.sh` asserts this.
 - No `${{ }}` inside any `run:` block; event data arrives through `env:`.
   `test_hygiene.sh` scans for it.
-- No source-project strings (LolliForce names, app names) anywhere but
+- No source-project strings (the extracted-from project's names, app names) anywhere but
   `CHANGELOG.md`; hygiene test greps for them.
 - Third-party actions are pinned to a full SHA with a `# vN` comment.
 - Secrets are only ever in `env:`; never echoed, never in URLs, no `set -x`.

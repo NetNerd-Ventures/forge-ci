@@ -11,16 +11,18 @@ harness that lints and unit-tests everything before every push. Consumers
 consumer's secrets or data except through the inputs/secrets a consumer
 explicitly passes.
 
-## Why this repo is public
+## Why this repo is private, and what that costs callers
 
-Reusable GitHub Actions workflows can only be called from another repo in
-the same GitHub Actions run's context when the *called* workflow's repo is
-public, or when the calling repo has explicit access to a private one. To
-avoid managing per-repo access grants for every consumer under
-`NetNerd-Ventures`, this repo is public. Nothing secret lives in it: no
-values, only secret *names* consumers must set, and the workflows never log
-inputs that could carry a secret. Being public also means the workflow
-source is auditable by anyone before a consumer wires it in.
+This repo is private, with Actions access set to `organization` so any
+`NetNerd-Ventures` repo can `uses:` its workflows. That setting covers the
+`uses:` line only. Four workflows also check this repo out into `.forge-ci/`
+to run its scripts, and the caller's `GITHUB_TOKEN` cannot read a private
+repo. Those jobs therefore mint a token from the `forge-ci-app` GitHub App,
+scoped to `forge-ci` alone with `contents: read`, and check out with it.
+`gates.yml`, `cross-model-review.yml` and `deploy-status.yml` take the app
+credentials as `app-id` / `app-private-key` secrets; `migrate.yml` reads
+`FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` through `secrets: inherit`.
+The app must stay installed on this repo (it is installed org-wide).
 
 ## The `forge-ci-ref` rule
 
@@ -117,7 +119,10 @@ gitleaks and actionlint as named jobs/steps that produce the
 | `migrations-dir` | string | `supabase/migrations` | no |
 | `rls-check-command` | string | `''` | no |
 
-No secrets.
+| Secret | Required |
+|---|---|
+| `app-id` | no, but the forge-ci checkout fails without it |
+| `app-private-key` | no, but the forge-ci checkout fails without it |
 
 ### `open-pr.yml`
 
@@ -157,6 +162,8 @@ comment from a vendor that did not write the change.
 | `anthropic-api-key` | no |
 | `openai-api-key` | no |
 | `xai-api-key` | no |
+| `app-id` | no, but the forge-ci checkout fails without it |
+| `app-private-key` | no, but the forge-ci checkout fails without it |
 
 ### `migrate.yml`
 
@@ -178,7 +185,8 @@ matching the branch (`staging-db` for the integration branch,
 | `bootstrap` | boolean | `false` | no |
 
 No `secrets:` in the workflow_call block; caller must use `secrets:
-inherit`.
+inherit`, which also supplies `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY`
+for the forge-ci checkout.
 
 **First run on an adopted database.** A database that already has every
 table the migrations directory describes — adopted from an existing
@@ -222,6 +230,8 @@ comma-separated list of path prefixes that project's deploy depends on).
 | Secret | Required |
 | --- | --- |
 | `vercel-token` | yes |
+| `app-id` | no, but the forge-ci checkout fails without it |
+| `app-private-key` | no, but the forge-ci checkout fails without it |
 
 ### `promote.yml`
 
@@ -293,7 +303,8 @@ selected --repos <list>`), names only — values are never read or written by
 anything in this repo:
 
 - `FORGE_CI_APP_ID`
-- `FORGE_CI_APP_PRIVATE_KEY`
+- `FORGE_CI_APP_PRIVATE_KEY` (also used by every workflow that checks out
+  this private repo; see "Why this repo is private")
 - `FORGE_REVIEW_OPENAI_API_KEY`
 - `FORGE_REVIEW_XAI_API_KEY`
 - `FORGE_REVIEW_ANTHROPIC_API_KEY`
