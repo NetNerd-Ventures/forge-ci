@@ -45,3 +45,9 @@ for fixture in consumer-single-tier consumer-two-tier; do
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "workflow_dispatch:" "$fixture migrate declares workflow_dispatch"
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "inputs.bootstrap" "$fixture migrate forwards bootstrap"
 done
+
+assert_contains "$(cat .github/workflows/gates.yml)" "gitleaks-full-history:" "gates declares gitleaks-full-history"
+assert_contains "$(cat scripts/run-gitleaks.sh)" "sha256sum --check --strict" "gitleaks tarball is checksum-verified"
+assert_contains "$(cat scripts/run-gitleaks.sh)" "--redact" "gitleaks redacts findings"
+assert_eq "" "$(grep -nE 'uses:[[:space:]]*.*gitleaks' .github/workflows/*.yml test/fixtures/*/.github/workflows/*.yml || true)" "no gitleaks GitHub Action is used"
+assert_eq "" "$(grep -nE '^[[:space:]]*secrets:[[:space:]]*inherit' .github/workflows/gates.yml test/fixtures/*/.github/workflows/gates.yml || true)" "gates does not use secrets: inherit"

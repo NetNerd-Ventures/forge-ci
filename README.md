@@ -116,8 +116,64 @@ gitleaks and actionlint as named jobs/steps that produce the
 | `has-migrations` | boolean | `true` | no |
 | `migrations-dir` | string | `supabase/migrations` | no |
 | `rls-check-command` | string | `''` | no |
+| `gitleaks-full-history` | boolean | `false` | no |
 
-No secrets.
+No secrets. Do not pass `secrets: inherit` (or any secret) on the caller
+job — the `gitleaks` job in particular has nothing to read them with, and
+`permissions: contents: read` is all it needs.
+
+#### Secret scanning (`gates / gitleaks`)
+
+The `gitleaks` job is part of `gates.yml`. Callers that already `uses:`
+this workflow inherit the scan; there is no separate workflow to add. The
+check-run name is `gates / gitleaks` (already required by
+`scripts/apply-rulesets.sh`).
+
+It runs the MIT gitleaks CLI, pinned to a release tarball whose SHA-256 is
+checked before the binary is executed. It does **not** use
+`gitleaks/gitleaks-action`, which requires a paid license on GitHub
+Organization repositories. Findings fail the job (`--exit-code 1`).
+`--redact` is always on, so secret values never appear in logs; `--verbose`
+still prints the rule, file, commit and fingerprint.
+
+`actions/checkout` uses `fetch-depth: 0` so the SHAs in a PR or push
+resolve. The scan itself is still scoped to that event:
+
+- `pull_request`: `<base>..<head>`
+- `push`: `<before>..<after>` (a new branch, whose `before` is forty zeros,
+  scans commits unique to the branch vs `origin/HEAD`, or the tip if that
+  ref is missing)
+- `merge_group`: `<base_sha>..<head_sha>`
+
+A one-time full-history baseline is opt-in. The canonical caller fixtures
+declare `workflow_dispatch` and forward `gitleaks-full-history`; copy that
+block, then:
+
+```bash
+gh workflow run gates.yml -f gitleaks-full-history=true --ref <branch>
+```
+
+Locally, from a linux_x64 machine (or with `GITLEAKS_BIN` pointing at a
+gitleaks binary):
+
+```bash
+bash /path/to/forge-ci/scripts/run-gitleaks.sh
+```
+
+with `REPO_ROOT` set to the consumer checkout (default: cwd). No
+`GITHUB_EVENT_NAME` means full history.
+
+Optional per-repo config, committed at the consumer root:
+
+- `.gitleaks.toml` — custom rules and an `[allowlist]` (paths, regexes,
+  commits). Gitleaks loads this automatically; the script also passes
+  `--config` when the file exists.
+- `.gitleaksignore` — fingerprint allowlist, one fingerprint per line
+  (taken from a redacted finding). Gitleaks loads this from the repo root
+  on its own.
+
+Neither file is required. Add them only for known false positives after a
+full-history scan, and rotate anything that was a real secret first.
 
 ### `open-pr.yml`
 

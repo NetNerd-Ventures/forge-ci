@@ -3,6 +3,12 @@ on:
   push:
     branches: ['**', '!gh-readonly-queue/**']
   merge_group:
+  workflow_dispatch:
+    inputs:
+      gitleaks-full-history:
+        description: Scan the entire git history with gitleaks (one-time baseline)
+        type: boolean
+        default: false
 concurrency:
   group: gates-${{ github.ref }}
   cancel-in-progress: true
@@ -14,3 +20,4 @@ jobs:
       package-manager: npm
       prebuild: npm run build --workspace @example/ui
       rls-check-command: node scripts/check-rls-coverage.cjs
+      gitleaks-full-history: ${{ github.event_name == 'workflow_dispatch' && inputs.gitleaks-full-history || false }}

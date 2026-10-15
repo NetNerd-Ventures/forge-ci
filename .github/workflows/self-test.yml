@@ -3,6 +3,12 @@ name: self-test
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      gitleaks-full-history:
+        description: Scan the entire git history with gitleaks (one-time baseline)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,3 +38,24 @@ jobs:
         with:
           node-version: '22'
       - run: bash test/run.sh
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          REPO_ROOT: ${{ github.workspace }}
+          GITLEAKS_FULL_HISTORY: ${{ github.event_name == 'workflow_dispatch' && inputs.gitleaks-full-history || false }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          bash scripts/run-gitleaks.sh
+

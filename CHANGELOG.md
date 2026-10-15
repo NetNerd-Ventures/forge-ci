@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 2026-10-15
+- `gates / gitleaks`: runs the pinned gitleaks CLI (v8.30.1) after SHA-256
+  verification of the official linux_x64 tarball. Does not use
+  `gitleaks-action` (that wrapper needs a paid org license). Default scan is
+  the PR / push / merge_group commit range (`fetch-depth: 0` so those SHAs
+  resolve); `gitleaks-full-history` opts into a whole-repo baseline. Optional
+  per-repo `.gitleaks.toml` / `.gitleaksignore`. `--redact` stays on; leaks
+  still fail the job.
+
 ## 1.1.4 — 2026-09-21
 - `gates / gitleaks`: prints each finding (rule, file, commit, fingerprint) with the secret value redacted; previously a red gate said only `leaks found: N`.
 

@@ -26,7 +26,8 @@ push/PR. actionlint v1.7.7 pinned there; `.actionlint.yaml` is the config.
   `cross-model-review`, `migrate`, `deploy-status`, `promote` (two-tier
   only), plus `self-test`. Design notes live as header comments in each file.
 - `scripts/` — `migrate.sh`, `apply-rulesets.sh`, `check-migration-drift.cjs`,
-  `wait-for-vercel-deploy.cjs`, `cross-model-review.mjs` (+ `.config.json`).
+  `wait-for-vercel-deploy.cjs`, `cross-model-review.mjs` (+ `.config.json`),
+  `run-gitleaks.sh`.
 - `rulesets/` — `integration.json`, `production.json` templates rendered by
   `apply-rulesets.sh`.
 - `test/fixtures/consumer-two-tier/`, `consumer-single-tier/` — canonical
@@ -45,7 +46,7 @@ push/PR. actionlint v1.7.7 pinned there; `.actionlint.yaml` is the config.
   scripts check forge-ci out at that ref. `test/test_hygiene.sh` asserts this.
 - No `${{ }}` inside any `run:` block; event data arrives through `env:`.
   `test_hygiene.sh` scans for it.
-- No source-project strings (LolliForce names, app names) anywhere but
+- No source-project strings (extracted product names, app names) anywhere but
   `CHANGELOG.md`; hygiene test greps for them.
 - Third-party actions are pinned to a full SHA with a `# vN` comment.
 - Secrets are only ever in `env:`; never echoed, never in URLs, no `set -x`.
@@ -56,8 +57,8 @@ push/PR. actionlint v1.7.7 pinned there; `.actionlint.yaml` is the config.
 
 `REPO_ROOT`, `MIGRATIONS_DIR`, `MIGRATION_LEDGER_TABLE`, `MIGRATE_ENV_FILE`,
 `MIGRATE_LOGS_DIR`, `MIGRATE_TRACKED_REF`, `DATABASE_URL`, `VERCEL_TOKEN`,
-`GITHUB_TOKEN`, `GITHUB_STEP_SUMMARY`. Defaults documented in each script's
-header comment.
+`GITHUB_TOKEN`, `GITHUB_STEP_SUMMARY`, `GITLEAKS_FULL_HISTORY`, `GITLEAKS_BIN`.
+Defaults documented in each script's header comment.
 
 ## Branches and releases
 

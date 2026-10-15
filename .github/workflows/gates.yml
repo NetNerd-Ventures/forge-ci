@@ -13,6 +13,10 @@ on:
       has-migrations:    { type: boolean, default: true }
       migrations-dir:    { type: string, default: supabase/migrations }
       rls-check-command: { type: string, default: '' }
+      # Opt-in whole-repo scan. Default is the commits in this PR/push/
+      # merge_group event. Callers expose this via workflow_dispatch for a
+      # one-time baseline: gh workflow run gates.yml -f gitleaks-full-history=true
+      gitleaks-full-history: { type: boolean, default: false }
 
 permissions:
   contents: read
@@ -134,19 +138,39 @@ jobs:
           set -euo pipefail
           bash -c "$CMD"
 
+  # Secret scan via the MIT gitleaks CLI, pinned by version + SHA-256.
+  # The GitHub Action wrapper is not used: it requires a paid license on
+  # GitHub Organization repositories. This job needs no secrets; callers
+  # must not inherit or pass any secret to the gates workflow.
   gitleaks:
     name: gitleaks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          # Full fetch so PR/push range SHAs resolve; the scan itself is
+          # still scoped to that range unless gitleaks-full-history is true.
           fetch-depth: 0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: NetNerd-Ventures/forge-ci
+          ref: ${{ inputs.forge-ci-ref }}
+          path: .forge-ci
       - name: gitleaks
+        env:
+          REPO_ROOT: ${{ github.workspace }}
+          GITLEAKS_FULL_HISTORY: ${{ inputs.gitleaks-full-history }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.0/gitleaks_8.24.0_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
-          if [ -f .gitleaks.toml ]; then cfg=(--config .gitleaks.toml); else cfg=(); fi
-          "$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner --exit-code 1 "${cfg[@]}" .
+          bash .forge-ci/scripts/run-gitleaks.sh
 
   actionlint:
     name: actionlint
