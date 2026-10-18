@@ -1,0 +1,9 @@
+---
+description: Read AGENTS.md and brain/STATE.md first; follow hard constraints and required skills
+alwaysApply: true
+---
+
+Read `AGENTS.md` and `brain/STATE.md` before doing any other work in this repo. Follow the
+**Hard constraints** and **Required skills** sections in `AGENTS.md` (Forge CI, Superpowers,
+Ponytail in `full` mode, Forge plugin). Update `brain/STATE.md` in the same PR as the work.
+Do not merge; keep PRs draft unless Andy says ship.
