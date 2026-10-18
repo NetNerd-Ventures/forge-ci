@@ -7,15 +7,15 @@ hits=$(grep -rniE 'lolliforce|LF_CI_APP|agency-admin|agency-portal|jr-law|platfo
   --exclude=CHANGELOG.md --exclude=test_hygiene.sh --exclude-dir=.git --exclude-dir=node_modules . || true)
 assert_eq "" "$hits" "no source-project-specific strings remain"
 
-for wf in gates open-pr cross-model-review migrate deploy-status promote; do
+for wf in gates open-pr cross-model-review ai-review deploy-gate migrate deploy-status promote; do
   assert_file ".github/workflows/$wf.yml" "workflow $wf exists"
   assert_contains "$(cat ".github/workflows/$wf.yml")" "forge-ci-ref:" "$wf declares forge-ci-ref"
 done
 # forge-ci is private: every checkout of it must carry the minted app token.
-for wf in gates cross-model-review migrate deploy-status; do
+for wf in gates cross-model-review ai-review deploy-gate migrate deploy-status; do
   assert_contains "$(cat ".github/workflows/$wf.yml")" "token: \${{ steps.forge-ci-token.outputs.token }}" "$wf checks out forge-ci with the app token"
 done
-for wf in gates open-pr cross-model-review migrate deploy-status; do
+for wf in gates open-pr cross-model-review ai-review deploy-gate migrate deploy-status; do
   assert_file "test/fixtures/consumer-single-tier/.github/workflows/$wf.yml" "single-tier caller $wf"
 done
 assert_eq "" "$(ls test/fixtures/consumer-single-tier/.github/workflows/promote.yml 2>/dev/null)" "single-tier has no promote caller"
@@ -49,3 +49,17 @@ for fixture in consumer-single-tier consumer-two-tier; do
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "workflow_dispatch:" "$fixture migrate declares workflow_dispatch"
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "inputs.bootstrap" "$fixture migrate forwards bootstrap"
 done
+
+# The AI review check name is a ruleset context and the deploy gate's input:
+# `ai-review / ai review` = caller job id + this job name. Freeze it: exactly
+# one job, named `ai review`, so there is only ever one check from it.
+air=.github/workflows/ai-review.yml
+assert_eq "1" "$(awk '/^jobs:/{j=1;next} j && /^  [A-Za-z0-9_-]+:[[:space:]]*$/{n++} END{print n+0}' "$air")" "ai-review.yml has exactly one job"
+assert_eq "1" "$(grep -cE '^    name: ai review$' "$air")" "ai-review.yml job name is frozen as 'ai review'"
+assert_eq "1" "$(grep -c 'secrets.GITHUB_TOKEN' "$air")" "ai-review.yml: GITHUB_TOKEN reaches exactly one step (the poster)"
+assert_eq "$(grep -c 'uses: actions/checkout@' "$air")" "$(grep -c 'persist-credentials: false' "$air")" "ai-review.yml: every checkout drops credentials"
+assert_eq "1" "$(grep -cE '^    name: deploy gate$' .github/workflows/deploy-gate.yml)" "deploy-gate.yml job name is frozen as 'deploy gate'"
+for fixture in consumer-single-tier consumer-two-tier; do
+  assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/ai-review.yml")" "  ai-review:" "$fixture ai-review caller job id is ai-review"
+done
+assert_contains "$(cat test/fixtures/consumer-single-tier/.github/workflows/deploy-gate.yml)" "  deploy-gate:" "deploy-gate caller job id is deploy-gate"

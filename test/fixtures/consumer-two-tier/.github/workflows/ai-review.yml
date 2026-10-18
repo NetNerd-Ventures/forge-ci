@@ -1,0 +1,21 @@
+name: ai-review
+# Default PR review. The check `ai-review / ai review` is a required ruleset
+# context and replaces human review (0 approvals). Keep the job id `ai-review`.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [staging]
+  merge_group:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  ai-review:
+    uses: NetNerd-Ventures/forge-ci/.github/workflows/ai-review.yml@v1
+    with:
+      forge-ci-ref: v1
+    secrets:
+      app-id: ${{ secrets.FORGE_CI_APP_ID }}
+      app-private-key: ${{ secrets.FORGE_CI_APP_PRIVATE_KEY }}
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      codex-auth-json: ${{ secrets.CODEX_AUTH_JSON }}

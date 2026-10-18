@@ -37,31 +37,29 @@ case "$MODE" in
 esac
 
 # Check-runs from a called workflow are named "<caller job id> / <callee job name>";
-# the caller job ids are fixed to `gates` and `review` by the forge templates.
+# the caller job ids are fixed to `gates` and `ai-review` by the forge templates.
+# `ai-review / ai review` replaces human review (0 approvals). It is required where
+# code lands from feature branches: production in single-tier, integration in
+# two-tier. Two-tier promote PRs bundle every vendor's commits since the last
+# release, so a cross-vendor review of them would always fail closed; each of
+# those commits already passed it on its way into the integration branch.
 contexts=("gates / typecheck" "gates / unit tests" "gates / migration drift" "gates / gitleaks" "gates / actionlint")
-[ "$MODE" = "two-tier" ] && contexts+=("review / cross-model review")
 contexts+=("${EXTRA[@]+"${EXTRA[@]}"}")
-contexts_json=$(printf '%s\n' "${contexts[@]}" | jq -R '{context: .}' | jq -s .)
+to_json() { printf '%s\n' "$@" | jq -R '{context: .}' | jq -s .; }
+base_json=$(to_json "${contexts[@]}")
+reviewed_json=$(to_json "${contexts[@]}" "ai-review / ai review")
 
 # Merge queues are not available on private repositories outside GitHub Enterprise
 # Cloud (the API rejects the merge_queue rule with an empty 422). --no-merge-queue
-# strips the rule; and because without a queue there is no bot acting as the "last
-# pusher" — and GitHub never lets an author approve their own PR — a single-tier
-# ruleset without a queue drops the approval requirement too: the required checks
-# plus the human merge click are the gate. Two-tier keeps its approval on the
-# promote PR, which the App opens, so a solo human can still approve it.
-render() { # template branch add_queue solo
-  local tpl="$1" branch="$2" add_queue="$3" solo="${4:-false}"
-  jq --arg branch "$branch" --argjson checks "$contexts_json" --argjson add_queue "$add_queue" --argjson solo "$solo" '
+# strips the rule. Both templates require 0 approvals: the AI review check is the
+# reviewer (a solo human could not approve their own PR anyway).
+render() { # template branch add_queue checks_json
+  local tpl="$1" branch="$2" add_queue="$3" checks="$4"
+  jq --arg branch "$branch" --argjson checks "$checks" --argjson add_queue "$add_queue" '
     .name = ("forge-ci: " + $branch)
     | .conditions.ref_name.include = ["refs/heads/" + $branch]
     | (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = $checks
     | .rules |= map(if $add_queue == false and .type == "merge_queue" then empty else . end)
-    | if $solo then
-        (.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count) = 0
-        | (.rules[] | select(.type == "pull_request") | .parameters.require_last_push_approval) = false
-        | (.rules[] | select(.type == "pull_request") | .parameters.dismiss_stale_reviews_on_push) = false
-      else . end
     | if $add_queue and ([.rules[].type] | index("merge_queue") == null) then
         .rules += [{type: "merge_queue", parameters: {merge_method: "MERGE", grouping_strategy: "ALLGREEN",
           min_entries_to_merge: 1, max_entries_to_merge: 5, max_entries_to_build: 5,
@@ -90,8 +88,8 @@ apply() { # rendered_json
 
 queue=true; [ "$NO_QUEUE" = true ] && queue=false
 if [ "$MODE" = "two-tier" ]; then
-  apply "$(render "$TEMPLATES/integration.json" "$INTEGRATION" "$queue")"
-  apply "$(render "$TEMPLATES/production.json" "$PRODUCTION" false)"
+  apply "$(render "$TEMPLATES/integration.json" "$INTEGRATION" "$queue" "$reviewed_json")"
+  apply "$(render "$TEMPLATES/production.json" "$PRODUCTION" false "$base_json")"
 else
-  apply "$(render "$TEMPLATES/production.json" "$PRODUCTION" "$queue" "$([ "$queue" = false ] && echo true || echo false)")"
+  apply "$(render "$TEMPLATES/production.json" "$PRODUCTION" "$queue" "$reviewed_json")"
 fi

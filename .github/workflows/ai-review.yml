@@ -1,0 +1,212 @@
+name: ai-review
+
+# AI review (forge-ci's default PR review): a model from a vendor that did not
+# write the change reviews it through a subscription CLI, Claude Code
+# (CLAUDE_CODE_OAUTH_TOKEN) or Codex (CODEX_AUTH_JSON), no API keys. The job
+# conclusion IS the check: `ai-review / ai review` (caller job id `ai-review`
+# + the job name below; test_hygiene.sh freezes both). It replaces human PR
+# review in the rulesets, and deploy-gate.yml reads it before a production
+# deploy.
+#
+# Who reviews whom and every fail-closed rule: scripts/ai-review.mjs header.
+# Config is forge-ci-owned (scripts/ai-review.config.json); callers cannot
+# remap authors.
+#
+# One job, phases split by step so the model never shares a step with the
+# write-scoped GITHUB_TOKEN: prepare (authors, reviewer, diff cap, rules from
+# the BASE branch, prompt files) -> exactly one CLI, read-only, with only its
+# own credential in env -> guard (withhold output containing a credential) ->
+# evaluate + post (the only step that sees GITHUB_TOKEN).
+#
+# Drafts: the job is skipped (conclusion skipped, never success; rulesets and
+# the deploy gate require success). ready_for_review runs the real review.
+# merge_group: the queue build has no PR context; the PR-level run already
+# passed or the PR could not have queued, so the job only reports.
+
+on:
+  workflow_call:
+    inputs:
+      forge-ci-ref:    { type: string, required: true }
+      timeout-minutes: { type: number, default: 15 }
+      # Runner for the review job: a label, or a JSON label list such as
+      # '["self-hosted","codex"]'.
+      # ponytail: GitHub-hosted runners start with the seeded CODEX_AUTH_JSON on
+      # every run and cannot keep Codex's rotated refresh token, so the seed
+      # works until its first refresh and then needs re-seeding. Upgrade path:
+      # point this at a self-hosted runner with a persistent CODEX_HOME (and
+      # have the step reuse it instead of restoring the secret).
+      codex-runs-on:   { type: string, default: ubuntu-latest }
+    secrets:
+      app-id:                  { required: false }
+      app-private-key:         { required: false }
+      claude-code-oauth-token: { required: false }
+      codex-auth-json:         { required: false }
+
+permissions:
+  contents: read
+
+# One review per PR at a time; a newer push supersedes the running one (a
+# cancelled run is not success, so it never counts as a pass).
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: ai review
+    if: github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+    runs-on: ${{ startsWith(inputs.codex-runs-on, '[') && fromJSON(inputs.codex-runs-on) || inputs.codex-runs-on }}
+    # Outer bound: install + one model run bounded by `timeout` + post.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Merge queue
+        if: github.event_name == 'merge_group'
+        run: echo "reviewed at PR level"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name == 'pull_request'
+        with:
+          # The PR head, not the synthetic merge commit: authorship is read
+          # from the branch's own commits. Full history (all branches) for
+          # base..HEAD and the three-dot diff; no credentials left behind.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # forge-ci is private: a read-only app token scoped to it fetches the scripts.
+      - name: Mint a read-only token for forge-ci
+        id: forge-ci-token
+        if: github.event_name == 'pull_request'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: NetNerd-Ventures
+          repositories: forge-ci
+          permission-contents: read
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name == 'pull_request'
+        with:
+          repository: NetNerd-Ventures/forge-ci
+          ref: ${{ inputs.forge-ci-ref }}
+          path: .forge-ci
+          token: ${{ steps.forge-ci-token.outputs.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: '22'
+
+      # PR title, body and refs are attacker-controlled text: env only.
+      - name: Prepare (authors, reviewer, prompt)
+        id: prepare
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          node .forge-ci/scripts/ai-review.mjs prepare --base "origin/$PR_BASE_REF" --out "$RUNNER_TEMP/ai-review"
+
+      # Read-only: Read/Grep/Glob only, no Bash/Edit/Write/Web/MCP, dontAsk
+      # denies anything else, --restricted ignores repo settings and hooks,
+      # --safe-mode skips the PR's CLAUDE.md/skills/plugins.
+      - name: Claude Code review
+        if: steps.prepare.outputs.reviewer == 'anthropic'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
+          CLI: ${{ steps.prepare.outputs.cli }}
+          MODEL: ${{ steps.prepare.outputs.model }}
+          MAX_TURNS: ${{ steps.prepare.outputs.max-turns }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ai-review"
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo CLAUDE_CODE_OAUTH_TOKEN > "$out/credential-missing"
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty: create it with 'claude setup-token' and pass it as the claude-code-oauth-token secret"
+            exit 1
+          fi
+          npm install -g --no-fund --no-audit "$CLI" > /dev/null
+          model_args=()
+          [ -z "$MODEL" ] || model_args=(--model "$MODEL")
+          set +e
+          timeout --kill-after=30s "${TIMEOUT_MINUTES}m" claude -p \
+            --output-format json --json-schema "$(cat "$out/schema.json")" \
+            --system-prompt-file "$out/system.txt" \
+            --tools Read,Grep,Glob --allowedTools Read,Grep,Glob --disallowedTools 'mcp__*' \
+            --permission-mode dontAsk --permission-prompts none \
+            --restricted --safe-mode --strict-mcp-config --no-session-persistence \
+            --max-turns "$MAX_TURNS" "${model_args[@]}" \
+            < "$out/user.txt" > "$out/model.out" 2> "$out/model.err"
+          code=$?
+          set -e
+          printf '%s\n' "$code" > "$out/model.exit"
+          node .forge-ci/scripts/ai-review.mjs guard --out "$out"
+          tail -n 20 "$out/model.err" >&2
+          echo "claude exited $code"
+
+      # Read-only sandbox (no writes, no network for model commands),
+      # ephemeral, no user config, rules or project AGENTS.md. auth.json lives
+      # in a 0600 temp CODEX_HOME outside the workspace and is deleted after.
+      - name: Codex review
+        if: steps.prepare.outputs.reviewer == 'openai'
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.codex-auth-json }}
+          CLI: ${{ steps.prepare.outputs.cli }}
+          MODEL: ${{ steps.prepare.outputs.model }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ai-review"
+          if [ -z "${CODEX_AUTH_JSON:-}" ]; then
+            echo CODEX_AUTH_JSON > "$out/credential-missing"
+            echo "::error::CODEX_AUTH_JSON is empty: seed it from a ChatGPT-plan 'codex login' auth.json and pass it as the codex-auth-json secret"
+            exit 1
+          fi
+          npm install -g --no-fund --no-audit "$CLI" > /dev/null
+          umask 077
+          export CODEX_HOME="$RUNNER_TEMP/codex-home"
+          mkdir -p "$CODEX_HOME"
+          printf '%s' "$CODEX_AUTH_JSON" > "$CODEX_HOME/auth.json"
+          unset CODEX_AUTH_JSON
+          model_args=()
+          [ -z "$MODEL" ] || model_args=(-m "$MODEL")
+          set +e
+          timeout --kill-after=30s "${TIMEOUT_MINUTES}m" codex exec \
+            --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check \
+            -c project_doc_max_bytes=0 -c 'cli_auth_credentials_store="file"' \
+            --color never --json --output-schema "$out/schema.json" -o "$out/model.out" \
+            "${model_args[@]}" - < "$out/prompt.txt" > "$out/model.events" 2> "$out/model.err"
+          code=$?
+          set -e
+          printf '%s\n' "$code" > "$out/model.exit"
+          if [ "$code" -ne 0 ] && grep -qiE 'refresh_token_reused|unauthori[sz]ed|401|expired|not logged in|log ?in' "$out/model.err" "$out/model.events"; then
+            echo "Codex could not authenticate: re-seed CODEX_AUTH_JSON (see the forge-ci README, AI review secrets)." > "$out/hint"
+          fi
+          node .forge-ci/scripts/ai-review.mjs guard --out "$out"
+          tail -n 20 "$out/model.err" >&2
+          echo "codex exited $code"
+
+      - name: Drop Codex credentials
+        if: always() && github.event_name == 'pull_request'
+        run: rm -rf "$RUNNER_TEMP/codex-home"
+
+      # The only step with GITHUB_TOKEN. Exits non-zero unless the review
+      # strictly passed, which makes the job (the check) fail.
+      - name: Evaluate and post
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          node .forge-ci/scripts/ai-review.mjs evaluate --out "$RUNNER_TEMP/ai-review"

@@ -1,4 +1,6 @@
 name: cross-model-review
+# Legacy, opt-in (API-key billed). ai-review.yml is the default review; copy
+# this caller only if you deliberately want the API-key review as well.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]

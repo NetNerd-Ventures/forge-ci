@@ -1,0 +1,72 @@
+name: deploy-gate
+
+# Deploy gate (the reusable deploy-gate pattern): a production deploy of
+# `sha` proceeds automatically, with no human reviewer, once the merged PR's
+# `ai-review / ai review` check passed; otherwise this job fails and the
+# deploy jobs that `needs:` it never start. Logic and every fail-closed
+# condition: scripts/deploy-gate.mjs header.
+#
+# For repos that deploy from GitHub Actions. Repos that deploy through the
+# Vercel git integration cannot be blocked from Actions; their gate is the
+# required `ai-review / ai review` context on the production-branch ruleset
+# (README, "Check-run names and ruleset contexts").
+#
+# The caller grants contents/pull-requests/checks/actions: read. There is no
+# override input: a workflow_dispatch deploy of a SHA is gated the same way,
+# and a SHA that is not a PR merge commit on the base branch fails.
+
+on:
+  workflow_call:
+    inputs:
+      forge-ci-ref: { type: string, required: true }
+      sha:          { type: string, required: true }
+      base-branch:  { type: string, default: main }
+      check-name:   { type: string, default: 'ai-review / ai review' }
+    secrets:
+      app-id:          { required: false }
+      app-private-key: { required: false }
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: deploy gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+    steps:
+      - name: Mint a read-only token for forge-ci
+        id: forge-ci-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: NetNerd-Ventures
+          repositories: forge-ci
+          permission-contents: read
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: NetNerd-Ventures/forge-ci
+          ref: ${{ inputs.forge-ci-ref }}
+          path: .forge-ci
+          token: ${{ steps.forge-ci-token.outputs.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - name: Require a passing AI review on the merged PR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+          CHECK_NAME: ${{ inputs.check-name }}
+        run: |
+          set -euo pipefail
+          node .forge-ci/scripts/deploy-gate.mjs --sha "$SHA" --base "$BASE_BRANCH" --check-name "$CHECK_NAME"

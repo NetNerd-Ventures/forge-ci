@@ -1,0 +1,50 @@
+name: deploy
+# Deploy-gate pattern, for repos that deploy from GitHub Actions (Vercel
+# git-integration repos gate production with the required `ai-review / ai
+# review` ruleset context instead). The gate runs before anything is built
+# or deployed, for every trigger, and has no override.
+on:
+  workflow_run:
+    workflows: [gates]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  resolve:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: sha
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: printf 'sha=%s\n' "${RUN_SHA:-$WORKFLOW_SHA}" >> "$GITHUB_OUTPUT"
+  deploy-gate:
+    needs: resolve
+    uses: NetNerd-Ventures/forge-ci/.github/workflows/deploy-gate.yml@v1
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+    with:
+      forge-ci-ref: v1
+      sha: ${{ needs.resolve.outputs.sha }}
+    secrets:
+      app-id: ${{ secrets.FORGE_CI_APP_ID }}
+      app-private-key: ${{ secrets.FORGE_CI_APP_PRIVATE_KEY }}
+  deploy:
+    needs: [resolve, deploy-gate]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - run: echo "deploy the gated SHA here"

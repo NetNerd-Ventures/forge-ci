@@ -7,7 +7,10 @@ out=$(_ar "$log" --repo o/r --mode two-tier --integration staging --production m
 assert_contains "$out" '"forge-ci: staging"' "two-tier renders integration ruleset"
 assert_contains "$out" '"forge-ci: main"' "two-tier renders production ruleset"
 assert_contains "$out" '"gates / typecheck"' "contexts carry the caller job prefix"
-assert_contains "$out" '"review / cross-model review"' "two-tier requires cross-model review"
+assert_contains "$out" '"ai-review / ai review"' "two-tier requires the AI review"
+assert_eq "0" "$(grep -c 'cross-model review' <<<"$out")" "two-tier no longer requires the legacy cross-model review"
+assert_eq "1" "$(grep -c '"ai-review / ai review"' <<<"$out")" "two-tier requires the AI review on the integration ruleset only (promote PRs mix vendors)"
+assert_eq "0" "$(grep -c '"required_approving_review_count": 1' <<<"$out")" "two-tier: no human approval anywhere, the AI review replaces it"
 assert_contains "$out" '"build gates"' "extra gate is a required context"
 assert_eq "0" "$(wc -l < "$log" | tr -d ' ')" "dry-run calls gh zero times"
 
@@ -15,8 +18,9 @@ log=$(mktemp)
 out=$(_ar "$log" --repo o/r --mode single-tier --integration main --production main --dry-run)
 assert_eq "1" "$(grep -c '"name": "forge-ci: main"' <<<"$out")" "single-tier renders one ruleset"
 assert_eq "0" "$(grep -c 'cross-model review' <<<"$out")" "single-tier does not require cross-model review"
+assert_contains "$out" '"ai-review / ai review"' "single-tier requires the AI review on production"
 assert_contains "$out" '"merge_queue"' "single-tier production ruleset has the merge queue"
-assert_contains "$out" '"required_approving_review_count": 1' "single-tier production still needs an approval"
+assert_contains "$out" '"required_approving_review_count": 0' "single-tier production: 0 approvals, the AI review replaces human review"
 
 log=$(mktemp)
 _ar "$log" --repo o/r --mode two-tier --integration staging --production main >/dev/null
@@ -38,4 +42,4 @@ assert_contains "$out" '"required_approving_review_count": 0' "single-tier witho
 assert_contains "$out" '"require_last_push_approval": false' "no last-push approval without a queue bot"
 out=$(_ar "$log" --repo o/r --mode two-tier --integration staging --production main --no-merge-queue --dry-run)
 assert_eq "0" "$(grep -c '"merge_queue"' <<<"$out")" "two-tier --no-merge-queue strips the integration queue"
-assert_contains "$out" '"required_approving_review_count": 1' "two-tier keeps the promote-PR approval"
+assert_contains "$out" '"required_approving_review_count": 0' "two-tier --no-merge-queue: 0 approvals"
