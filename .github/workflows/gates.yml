@@ -149,6 +149,9 @@ jobs:
         if: inputs.has-migrations
         with:
           node-version: ${{ inputs.node-version }}
+          # Drift check installs nothing; auto pnpm caching fails its post step
+          # when the store path does not exist.
+          package-manager-cache: false
       - name: Drift check
         if: inputs.has-migrations
         env:
