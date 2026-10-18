@@ -110,6 +110,7 @@ gitleaks and actionlint as named jobs/steps that produce the
 | --- | --- | --- | --- |
 | `forge-ci-ref` | string | — | yes |
 | `package-manager` | string | `npm` | no (`npm` \| `pnpm` \| `bun`) |
+| `pnpm-version` | string | `''` | no (empty = read `packageManager` from `package.json`; set it only when `package.json` has none) |
 | `node-version` | string | `22` | no |
 | `node-options` | string | `''` | no (`typecheck` job only) |
 | `prebuild` | string | `''` | no |

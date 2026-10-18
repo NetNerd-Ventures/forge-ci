@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased (proposed 1.3.0)
+- `gates.yml`: new optional `pnpm-version` input (default empty). `pnpm/action-setup` no longer gets a hard-coded `version: 10`, so it reads `packageManager` from `package.json`; a repo pinning e.g. `pnpm@10.28.0` no longer fails with "Multiple versions of pnpm specified". **Caller change** only for pnpm repos without `packageManager`: pass `pnpm-version: 10` to keep the old behavior.
+
 ## 1.2.0 — 2026-10-15
 - forge-ci is now private. `gates.yml` (drift job), `cross-model-review.yml`, `deploy-status.yml` and `migrate.yml` mint a read-only `forge-ci-app` token scoped to this repo before checking it out; the caller's `GITHUB_TOKEN` cannot read a private repo.
 - **Caller change:** `gates.yml`, `cross-model-review.yml` and `deploy-status.yml` take optional `app-id` / `app-private-key` secrets; pass `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` or the forge-ci checkout fails. Optional so a caller not yet updated keeps its other jobs green. `migrate.yml` callers already use `secrets: inherit` and need no change.
