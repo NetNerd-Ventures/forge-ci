@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — unreleased
+## 1.3.0 — 2026-10-18
 - `open-pr.yml`: new `ready-for-review` input (default `false`). PRs now always open as drafts unless the caller sets `ready-for-review: true`; `draft-prefix` branches stay drafts either way. The workflow never marks a PR ready.
 - `open-pr.yml`: `integration-branch` is optional and defaults to the repo's default branch; an explicit value still wins.
 - `open-pr.yml`: `app-id` / `app-private-key` are optional. If either is empty the job logs a `::warning::` naming `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` and skips, instead of a `startup_failure` (missing required input/secret) or a failed token mint (org secret not shared with the repo).
