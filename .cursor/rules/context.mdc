@@ -1,0 +1,11 @@
+---
+description: Read canonical project context first
+alwaysApply: true
+---
+
+Read `AGENTS.md` and `brain/STATE.md` first in every session. Follow the
+**Hard constraints** and **Required skills** sections in AGENTS.md.
+
+This repo is the forge-ci provider: do not add consumer caller workflows,
+change existing workflows, or move release tags unless Andy asks. Keep PRs
+draft with auto-merge off; never merge without his go for that PR.

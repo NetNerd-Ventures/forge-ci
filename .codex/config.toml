@@ -1,0 +1,19 @@
+# Project-scoped Codex plugin enablement. Loaded only when this project is trusted.
+# https://developers.openai.com/codex/config-reference
+
+[marketplaces.ponytail]
+source_type = "git"
+source = "https://github.com/DietrichGebert/ponytail.git"
+
+[plugins."ponytail@ponytail"]
+enabled = true
+
+# Upstream Codex catalog name is `superpowers-dev` (obra/superpowers
+# `.agents/plugins/marketplace.json`). Official Codex app install is still
+# via the curated marketplace; this git source is the project-level equivalent.
+[marketplaces.superpowers-dev]
+source_type = "git"
+source = "https://github.com/obra/superpowers.git"
+
+[plugins."superpowers@superpowers-dev"]
+enabled = true

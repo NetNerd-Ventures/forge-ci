@@ -352,5 +352,5 @@ actionlint .github/workflows/*.yml test/fixtures/*/.github/workflows/*.yml
 shellcheck -x scripts/*.sh test/*.sh
 ```
 
-Node 22, no npm dependencies. See `CLAUDE.md` for the working-directory /
+Node 22, no npm dependencies. See `AGENTS.md` for the working-directory /
 `REPO_ROOT` contract scripts must follow.
