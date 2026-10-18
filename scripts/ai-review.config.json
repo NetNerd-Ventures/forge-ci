@@ -1,0 +1,57 @@
+{
+  "_comment": [
+    "Config for scripts/ai-review.mjs (the `ai-review / ai review` PR check).",
+    "forge-ci-owned on purpose: there is no consumer override, so a caller cannot remap who reviews whom.",
+    "authors: email domains (author, committer, Co-Authored-By) that identify an AI vendor, matched on the",
+    "  domain or a subdomain. Any other domain is no signal (a human).",
+    "branchPrefixes: PR head ref prefix -> vendor. Local Codex CLI commits carry the human's identity and no",
+    "  trailer, so `codex/` is often the only Codex signal.",
+    "bots: PR author login or commit author/committer name -> vendor, case-insensitive.",
+    "unknownAiBots: AI agents whose model family we cannot map to a vendor. Any match fails the review closed.",
+    "models: null = no --model/-m flag, the CLI's subscription default runs and the comment records the model",
+    "  the CLI reports. Set an exact id (looked up on the lookedUp date) to pin one.",
+    "  anthropic: Claude Code 2.1.301 default on a Max plan (claude-opus-5-5 at lookup, not pinned).",
+    "  openai: codex-cli 0.154.0 default for a ChatGPT plan (not pinned).",
+    "cli: exact CLI versions the workflow installs with npm.",
+    "diffCapBytes: `git diff base...HEAD` larger than this fails without a model call.",
+    "maxTurns: Claude Code --max-turns bound for its read-only tool loop."
+  ],
+  "authors": {
+    "anthropic": ["anthropic.com"],
+    "openai": ["openai.com"],
+    "cursor": ["cursor.com"]
+  },
+  "branchPrefixes": {
+    "claude/": "anthropic",
+    "codex/": "openai",
+    "cursor/": "cursor"
+  },
+  "bots": {
+    "claude[bot]": "anthropic",
+    "chatgpt-codex-connector[bot]": "openai",
+    "codex[bot]": "openai",
+    "cursor[bot]": "cursor"
+  },
+  "unknownAiBots": [
+    "copilot",
+    "copilot-swe-agent[bot]",
+    "copilot-pull-request-reviewer[bot]",
+    "devin-ai-integration[bot]",
+    "google-labs-jules[bot]",
+    "sweep-ai[bot]"
+  ],
+  "models": {
+    "anthropic": null,
+    "openai": null
+  },
+  "lookedUp": {
+    "anthropic": "2026-10-18",
+    "openai": "2026-10-18"
+  },
+  "cli": {
+    "anthropic": "@anthropic-ai/claude-code@2.1.301",
+    "openai": "@openai/codex@0.154.0"
+  },
+  "diffCapBytes": 153600,
+  "maxTurns": 40
+}

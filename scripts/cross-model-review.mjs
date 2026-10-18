@@ -484,7 +484,7 @@ function indent(block) {
   return block.split('\n').map((l) => `  ${l}`).join('\n');
 }
 
-async function gh(pathname, { method = 'GET', body, timeoutMs }) {
+export async function gh(pathname, { method = 'GET', body, timeoutMs }) {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN is not set');
   let res;
