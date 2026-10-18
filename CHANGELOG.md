@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- gates: migration drift job sets  on setup-node, fixing the post-step failure on pnpm repos ("No drift detected" then red).
+- gates: migration drift job sets package-manager-cache: false on setup-node, fixing the post-step failure on pnpm repos ("No drift detected" then red).
 
 ## 1.3.0 — 2026-10-18
 - `open-pr.yml`: new `ready-for-review` input (default `false`). PRs now always open as drafts unless the caller sets `ready-for-review: true`; `draft-prefix` branches stay drafts either way. The workflow never marks a PR ready.
