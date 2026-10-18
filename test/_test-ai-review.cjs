@@ -166,6 +166,13 @@ const finding = (severity, over = {}) => ({ severity, file: 'a.js', line: 1, cla
     ok(m.containsSecret('blah ref-987654321 blah', ['acc-123456789', 'ref-987654321']), 'leak: a token in the text is caught');
     ok(!m.containsSecret('clean text', ['acc-123456789']), 'leak: clean text passes');
     ok(!m.containsSecret('x', ['', 'short']), 'leak: empty/very short values are ignored, not matched everywhere');
+    const tok = 'eyJhbGciOiJSUzI1NiJ9.payload-ABCDEFGHIJ.sig';
+    ok(m.containsSecret(`x ${Buffer.from(tok).toString('base64')} y`, [tok]), 'leak: base64 of a token is caught');
+    ok(m.containsSecret(`x ${Buffer.from(`pre ${tok} post`).toString('base64url')} y`, [tok]), 'leak: base64url of text containing a token is caught');
+    ok(m.containsSecret(Buffer.from(tok).toString('hex'), [tok]), 'leak: hex of a token is caught');
+    ok(m.containsSecret([...tok].reverse().join(''), [tok]), 'leak: a reversed token is caught');
+    ok(m.containsSecret(tok.split('').join(' '), [tok]) && m.containsSecret(`${tok.slice(0, 10)}\n${tok.slice(10)}`, [tok]), 'leak: a token split by whitespace is caught');
+    ok(!m.containsSecret(`sha ${'ab12'.repeat(10)} and ${Buffer.from('harmless text here').toString('base64')}`, [tok]), 'leak: unrelated hex/base64 is not a leak');
   }
 
   // ── comment ─────────────────────────────────────────────────────────────

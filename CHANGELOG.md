@@ -11,6 +11,7 @@
 - `scripts/cross-model-review.mjs`: project rules now come from `<base>:AGENTS.md` and `<base>:CLAUDE.md` with `@path` imports expanded (depth 5, cycle-safe, repo-relative only), so a `CLAUDE.md` of `@AGENTS.md` no longer hands the reviewer an empty rule set. Errors only when neither file exists. Exports `loadProjectRules`, `gitShowFile` and `gh` for `ai-review.mjs`; no other behavior change.
 - `cross-model-review.yml` is now legacy/opt-in (API-key billed). The canonical fixtures gain an `ai-review` caller and the single-tier fixture a `deploy-gate.yml` example.
 - **Behavior changes (rulesets):** `rulesets/production.json` requires 0 approvals (was 1); `apply-rulesets.sh` requires `ai-review / ai review` (single-tier production, two-tier integration) instead of `review / cross-model review` (two-tier). Re-running the script on an existing repo applies this; do so only after the `ai-review` check has passed there once.
+- `apply-rulesets.sh`: the `ai-review / ai review` context is pinned to the GitHub Actions app (`integration_id` 15368).
 - Release: tagging v1.3.0 and moving v1 is Andy's call; not done in this PR.
 
 ## 1.2.0 — 2026-10-15

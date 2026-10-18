@@ -238,7 +238,29 @@ export function secretsFromAuthJson(text) {
   }
 }
 
-export const containsSecret = (text, secrets) => secrets.some((s) => typeof s === 'string' && s.length >= MIN_SECRET && String(text).includes(s));
+const B64_RUN = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
+const HEX_RUN = /(?:[0-9a-f]{2}){8,}/gi;
+
+/**
+ * True when the text holds a credential verbatim, reversed, split by
+ * whitespace, or inside a base64/base64url/hex run. A determined model can
+ * still encode a token some other way; this narrows, not closes, that hole.
+ */
+export function containsSecret(text, secrets) {
+  const real = secrets.filter((s) => typeof s === 'string' && s.length >= MIN_SECRET);
+  if (!real.length) return false;
+  const raw = String(text);
+  const squeezed = raw.replace(/\s+/g, '');
+  const decoded = [raw, squeezed].flatMap((t) => [
+    ...[...t.matchAll(B64_RUN)].flatMap(([run]) => [Buffer.from(run, 'base64').toString('latin1'), Buffer.from(run, 'base64url').toString('latin1')]),
+    ...[...t.matchAll(HEX_RUN)].map(([run]) => Buffer.from(run, 'hex').toString('latin1')),
+  ]);
+  const haystacks = [raw, squeezed, ...decoded];
+  return real.some((s) => {
+    const reversed = [...s].reverse().join('');
+    return haystacks.some((h) => h.includes(s) || h.includes(reversed));
+  });
+}
 
 // ── comment ───────────────────────────────────────────────────────────────
 

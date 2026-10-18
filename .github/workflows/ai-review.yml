@@ -101,6 +101,16 @@ jobs:
         with:
           node-version: '22'
 
+      # The scripts leave the PR workspace before anything else runs, so
+      # nothing in the PR tree (or that a model step can reach) can alter the
+      # code the evaluate step runs with GITHUB_TOKEN.
+      - name: Stage forge-ci scripts outside the workspace
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          cp -R .forge-ci/scripts "$RUNNER_TEMP/forge-ci-scripts"
+          rm -rf .forge-ci
+
       # PR title, body and refs are attacker-controlled text: env only.
       - name: Prepare (authors, reviewer, prompt)
         id: prepare
@@ -114,7 +124,19 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
-          node .forge-ci/scripts/ai-review.mjs prepare --base "origin/$PR_BASE_REF" --out "$RUNNER_TEMP/ai-review"
+          node "$RUNNER_TEMP/forge-ci-scripts/ai-review.mjs" prepare --base "origin/$PR_BASE_REF" --out "$RUNNER_TEMP/ai-review"
+
+      # No secrets in this step, and outside the PR checkout, so a repo
+      # .npmrc cannot steer the install. Exact version from the config.
+      - name: Install the reviewer CLI
+        if: steps.prepare.outputs.cli != ''
+        working-directory: ${{ runner.temp }}
+        env:
+          CLI: ${{ steps.prepare.outputs.cli }}
+        run: |
+          set -euo pipefail
+          npm install -g --no-fund --no-audit --registry=https://registry.npmjs.org "$CLI" > /dev/null
+          npm ls -g --depth=0 "${CLI%@*}"
 
       # Read-only: Read/Grep/Glob only, no Bash/Edit/Write/Web/MCP, dontAsk
       # denies anything else, --restricted ignores repo settings and hooks,
@@ -123,7 +145,6 @@ jobs:
         if: steps.prepare.outputs.reviewer == 'anthropic'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.claude-code-oauth-token }}
-          CLI: ${{ steps.prepare.outputs.cli }}
           MODEL: ${{ steps.prepare.outputs.model }}
           MAX_TURNS: ${{ steps.prepare.outputs.max-turns }}
           TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
@@ -135,7 +156,6 @@ jobs:
             echo "::error::CLAUDE_CODE_OAUTH_TOKEN is empty: create it with 'claude setup-token' and pass it as the claude-code-oauth-token secret"
             exit 1
           fi
-          npm install -g --no-fund --no-audit "$CLI" > /dev/null
           model_args=()
           [ -z "$MODEL" ] || model_args=(--model "$MODEL")
           set +e
@@ -150,7 +170,7 @@ jobs:
           code=$?
           set -e
           printf '%s\n' "$code" > "$out/model.exit"
-          node .forge-ci/scripts/ai-review.mjs guard --out "$out"
+          node "$RUNNER_TEMP/forge-ci-scripts/ai-review.mjs" guard --out "$out"
           tail -n 20 "$out/model.err" >&2
           echo "claude exited $code"
 
@@ -161,7 +181,6 @@ jobs:
         if: steps.prepare.outputs.reviewer == 'openai'
         env:
           CODEX_AUTH_JSON: ${{ secrets.codex-auth-json }}
-          CLI: ${{ steps.prepare.outputs.cli }}
           MODEL: ${{ steps.prepare.outputs.model }}
           TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         run: |
@@ -172,7 +191,6 @@ jobs:
             echo "::error::CODEX_AUTH_JSON is empty: seed it from a ChatGPT-plan 'codex login' auth.json and pass it as the codex-auth-json secret"
             exit 1
           fi
-          npm install -g --no-fund --no-audit "$CLI" > /dev/null
           umask 077
           export CODEX_HOME="$RUNNER_TEMP/codex-home"
           mkdir -p "$CODEX_HOME"
@@ -192,7 +210,7 @@ jobs:
           if [ "$code" -ne 0 ] && grep -qiE 'refresh_token_reused|unauthori[sz]ed|401|not logged in' "$out/model.err" "$out/model.events"; then
             echo "Codex could not authenticate: re-seed CODEX_AUTH_JSON (see the forge-ci README, AI review secrets)." > "$out/hint"
           fi
-          node .forge-ci/scripts/ai-review.mjs guard --out "$out"
+          node "$RUNNER_TEMP/forge-ci-scripts/ai-review.mjs" guard --out "$out"
           tail -n 20 "$out/model.err" >&2
           echo "codex exited $code"
 
@@ -209,4 +227,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          node .forge-ci/scripts/ai-review.mjs evaluate --out "$RUNNER_TEMP/ai-review"
+          node "$RUNNER_TEMP/forge-ci-scripts/ai-review.mjs" evaluate --out "$RUNNER_TEMP/ai-review"

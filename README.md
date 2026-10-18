@@ -69,6 +69,15 @@ must require are:
   those commits already passed on its way into the integration branch).
   Require it on a repo only after the check exists there and has passed at
   least once, or every PR is blocked by a check that never reports.
+  `apply-rulesets.sh` pins this context to `integration_id` 15368 (GitHub
+  Actions), so a commit status or another app with the same name cannot
+  satisfy it. Residual risk: `pull_request` runs use the PR's own copy of
+  `.github/workflows/ai-review.yml`, so a PR that rewrites its caller can
+  produce a fake `ai-review / ai review` from Actions. `deploy-gate.yml`
+  rejects that (it requires the caller unchanged by the PR); a repo whose
+  ruleset is the only gate (Vercel) closes it only with an org ruleset
+  `workflows` rule that runs forge-ci's `ai-review.yml` from forge-ci rather
+  than from the PR (plan-dependent, not set up by this repo).
 
 Not PR status checks:
 

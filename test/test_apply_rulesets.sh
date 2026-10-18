@@ -43,3 +43,7 @@ assert_contains "$out" '"require_last_push_approval": false' "no last-push appro
 out=$(_ar "$log" --repo o/r --mode two-tier --integration staging --production main --no-merge-queue --dry-run)
 assert_eq "0" "$(grep -c '"merge_queue"' <<<"$out")" "two-tier --no-merge-queue strips the integration queue"
 assert_contains "$out" '"required_approving_review_count": 0' "two-tier --no-merge-queue: 0 approvals"
+
+# A commit status or another app cannot satisfy the AI review context: it is pinned to GitHub Actions.
+out=$(_ar "$(mktemp)" --repo o/r --mode single-tier --integration main --production main --dry-run)
+assert_eq "15368" "$(jq -rs '[.[] | objects | .rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "ai-review / ai review") | .integration_id] | first' <<<"$(grep -v '^#' <<<"$out")")" "ai-review context is pinned to the GitHub Actions app"

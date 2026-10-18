@@ -47,7 +47,9 @@ contexts=("gates / typecheck" "gates / unit tests" "gates / migration drift" "ga
 contexts+=("${EXTRA[@]+"${EXTRA[@]}"}")
 to_json() { printf '%s\n' "$@" | jq -R '{context: .}' | jq -s .; }
 base_json=$(to_json "${contexts[@]}")
-reviewed_json=$(to_json "${contexts[@]}" "ai-review / ai review")
+# Pinned to the GitHub Actions app (integration 15368) so a commit status or
+# another app posting the same context name cannot satisfy it.
+reviewed_json=$(jq '. + [{context: "ai-review / ai review", integration_id: 15368}]' <<<"$base_json")
 
 # Merge queues are not available on private repositories outside GitHub Enterprise
 # Cloud (the API rejects the merge_queue rule with an empty 422). --no-merge-queue
