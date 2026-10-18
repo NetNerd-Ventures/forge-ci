@@ -335,6 +335,56 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     eq(requiredRun.status, 1, 'crash path: without --advisory a crash still exits 1');
   }
 
+  // ── project rules: AGENTS.md / CLAUDE.md with @imports, from the base ref ──
+
+  {
+    const { loadProjectRules } = mod;
+    // gitShow stub: files present on the base ref; null means "not there".
+    const show = (files) => (ref, p) => (ref === 'origin/main' && Object.hasOwn(files, p) ? files[p] : null);
+
+    const pointer = loadProjectRules('origin/main', show({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'AGENTS-RULES\n' }));
+    eq(pointer.includes('AGENTS-RULES'), true, 'rules: pointer CLAUDE.md pulls in AGENTS.md');
+    eq(pointer.split('AGENTS-RULES').length - 1, 1, 'rules: AGENTS.md appears once when CLAUDE.md imports it');
+
+    const agentsOnly = loadProjectRules('origin/main', show({ 'AGENTS.md': 'ONLY-AGENTS\n' }));
+    eq(agentsOnly.includes('ONLY-AGENTS'), true, 'rules: AGENTS.md alone is enough');
+
+    const claudeOnly = loadProjectRules('origin/main', show({ 'CLAUDE.md': 'ONLY-CLAUDE\n' }));
+    eq(claudeOnly.includes('ONLY-CLAUDE'), true, 'rules: CLAUDE.md alone still works');
+
+    const both = loadProjectRules('origin/main', show({ 'AGENTS.md': 'A-BODY\n', 'CLAUDE.md': 'C-EXTRA\n' }));
+    eq(both.includes('A-BODY') && both.includes('C-EXTRA'), true, 'rules: both files are read when CLAUDE.md does not import AGENTS.md');
+
+    const nested = loadProjectRules('origin/main', show({
+      'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'top\n@docs/rules.md\n', 'docs/rules.md': 'NESTED-RULE\n@more.md\n', 'docs/more.md': 'DEEPER\n',
+    }));
+    eq(nested.includes('NESTED-RULE'), true, 'rules: nested @import is expanded');
+    eq(nested.includes('DEEPER'), true, 'rules: imports resolve relative to the importing file');
+
+    const cycle = loadProjectRules('origin/main', show({ 'AGENTS.md': 'X\n@a.md\n', 'a.md': 'A\n@b.md\n', 'b.md': 'B\n@a.md\n@AGENTS.md\n' }));
+    eq(cycle.includes('A') && cycle.includes('B'), true, 'rules: a cycle terminates and keeps each file once');
+    eq(cycle.split('\nA\n').length - 1 <= 1, true, 'rules: a cycle does not repeat a file');
+
+    const deep = {};
+    for (let i = 0; i < 10; i += 1) deep[`d${i}.md`] = `LEVEL${i}\n@d${i + 1}.md\n`;
+    const deepRules = loadProjectRules('origin/main', show({ 'AGENTS.md': '@d0.md\n', ...deep }));
+    eq(deepRules.includes('LEVEL3') && !deepRules.includes('LEVEL9'), true, 'rules: import depth is bounded');
+
+    const seen = [];
+    const spy = (ref, p) => { seen.push(p); return show({ 'AGENTS.md': '@../secret.md\n@/etc/passwd\n@~/x.md\n@docs/../../up.md\nKEEP\n' })(ref, p); };
+    const escaped = loadProjectRules('origin/main', spy);
+    eq(escaped.includes('KEEP'), true, 'rules: escaping imports do not break the file');
+    eq(seen.some((p) => p.includes('..') || p.startsWith('/') || p.startsWith('~')), false, 'rules: escaping, absolute and ~ paths are never read');
+
+    const missing = loadProjectRules('origin/main', show({ 'AGENTS.md': 'BODY\n@nope.md\n' }));
+    eq(missing.includes('BODY'), true, 'rules: a missing import is ignored');
+
+    throws(() => loadProjectRules('origin/main', show({})), /AGENTS\.md.*CLAUDE\.md|CLAUDE\.md.*AGENTS\.md/, 'rules: neither file is an error');
+
+    const p = buildPrompt({ rules: 'R', title: 'T', body: 'B', diff: 'D' });
+    eq(p.system.includes('(from CLAUDE.md)'), false, 'prompt label no longer claims CLAUDE.md only');
+  }
+
   if (fail.length) {
     console.error(`\n${fail.length} FAILED:\n  - ${fail.join('\n  - ')}\n`);
     console.log(`${pass} passed, ${fail.length} failed`);
