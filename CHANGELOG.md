@@ -2,6 +2,8 @@
 
 ## Unreleased (proposed 1.3.0)
 - `gates.yml`: new optional `pnpm-version` input (default empty). `pnpm/action-setup` no longer gets a hard-coded `version: 10`, so it reads `packageManager` from `package.json`; a repo pinning e.g. `pnpm@10.28.0` no longer fails with "Multiple versions of pnpm specified". **Caller change** only for pnpm repos without `packageManager`: pass `pnpm-version: 10` to keep the old behavior.
+- `gates / migration drift`: sets up pnpm too (pnpm callers). `actions/setup-node` v5 enables package-manager caching on its own when `package.json` has `packageManager`, which runs `pnpm store path` and failed with "Unable to locate executable file: pnpm".
+- Known, not changed: `actions/create-github-app-token` v3 warns that `app-id` is deprecated in favor of `client-id`. Still works; switching needs the app's client ID in place of `FORGE_CI_APP_ID`, so it is left for a later release.
 
 ## 1.2.0 — 2026-10-15
 - forge-ci is now private. `gates.yml` (drift job), `cross-model-review.yml`, `deploy-status.yml` and `migrate.yml` mint a read-only `forge-ci-app` token scoped to this repo before checking it out; the caller's `GITHUB_TOKEN` cannot read a private repo.
