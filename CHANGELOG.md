@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (proposed 1.3.0)
+- `open-pr.yml`: new `ready-for-review` input (default `false`). PRs now always open as drafts unless the caller sets `ready-for-review: true`; `draft-prefix` branches stay drafts either way. The workflow never marks a PR ready.
+- `open-pr.yml`: `integration-branch` is optional and defaults to the repo's default branch; an explicit value still wins.
+- `open-pr.yml`: `app-id` / `app-private-key` are optional. If either is empty the job logs a `::warning::` naming `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` and skips, instead of a `startup_failure` (missing required input/secret) or a failed token mint (org secret not shared with the repo).
+- `open-pr.yml`: `.github/pull_request_template.md` is optional; without it the PR body is a minimal line plus the migrations list and a `::notice::` is logged.
+- **Behavior changes:** `auto-merge` now defaults to `false` (was `true`): callers that relied on the default must pass `auto-merge: true`. Non-`draft-prefix` branches now open as drafts (were ready): callers that want ready PRs must pass `ready-for-review: true`.
+- Release: tagging v1.3.0 and moving v1 is Andy's call; not done in this PR.
+
 ## 1.2.0 — 2026-10-15
 - forge-ci is now private. `gates.yml` (drift job), `cross-model-review.yml`, `deploy-status.yml` and `migrate.yml` mint a read-only `forge-ci-app` token scoped to this repo before checking it out; the caller's `GITHUB_TOKEN` cannot read a private repo.
 - **Caller change:** `gates.yml`, `cross-model-review.yml` and `deploy-status.yml` take optional `app-id` / `app-private-key` secrets; pass `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` or the forge-ci checkout fails. Optional so a caller not yet updated keeps its other jobs green. `migrate.yml` callers already use `secrets: inherit` and need no change.

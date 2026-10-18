@@ -127,24 +127,33 @@ gitleaks and actionlint as named jobs/steps that produce the
 ### `open-pr.yml`
 
 Caller job id: `open-pr`. Opens/refreshes the feature-branch→integration-branch
-PR: the branch is opened as a draft when it is prefixed with `draft-prefix`
-(default `wip/`), and auto-merge is enabled when `auto-merge: true` and the
-PR is not a draft. `promote.yml` owns the integration→production PR.
+PR. PRs open as **drafts** by default; pass `ready-for-review: true` to open
+them ready, except branches prefixed with `draft-prefix` (default `wip/`),
+which are always drafts. Nothing in the workflow marks a PR ready.
+Auto-merge is off by default; with `auto-merge: true` it is enabled once the
+PR is not a draft (on open, or when a human marks it ready).
+`integration-branch` defaults to the repo's default branch.
+If `app-id` or `app-private-key` is empty (not passed, or the org secret is
+not shared with the repo), the job logs a `::warning::` naming
+`FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` and skips its steps instead
+of failing. `.github/pull_request_template.md` is optional (see "Consumer
+prerequisites"). `promote.yml` owns the integration→production PR.
 
 | Input | Type | Default | Required |
 | --- | --- | --- | --- |
 | `forge-ci-ref` | string | — | yes |
-| `integration-branch` | string | — | yes |
+| `integration-branch` | string | repo default branch | no |
 | `production-branch` | string | `main` | no |
-| `auto-merge` | boolean | `true` | no |
+| `auto-merge` | boolean | `false` | no |
+| `ready-for-review` | boolean | `false` | no |
 | `pipeline-enabled` | boolean | `true` | no |
 | `draft-prefix` | string | `wip/` | no |
 | `migrations-dir` | string | `supabase/migrations` | no |
 
 | Secret | Required |
 | --- | --- |
-| `app-id` | yes |
-| `app-private-key` | yes |
+| `app-id` | no, but the job is skipped (with a warning) without it |
+| `app-private-key` | no, but the job is skipped (with a warning) without it |
 
 ### `cross-model-review.yml`
 
@@ -256,10 +265,11 @@ promotion step; `main` is both branches).
 
 Before the callers above can go green, a consumer repo needs:
 
-- **`.github/pull_request_template.md`** — `open-pr.yml` reads this file and
-  substitutes its migrations list into the line starting with the marker
-  `<!-- migrations:`. Without the file (or without that marker line), the PR
-  body is not populated with the migrations list.
+- **`.github/pull_request_template.md`** (optional) — `open-pr.yml` reads
+  this file and substitutes its migrations list into the line starting with
+  the marker `<!-- migrations:`. Without the marker line the body has no
+  migrations list; without the file, `open-pr.yml` logs a `::notice::` and
+  uses a minimal body (one line plus the migrations list).
 - **`CLAUDE.md` on the base/integration branch** — `scripts/cross-model-review.mjs`
   reads `<base>:CLAUDE.md` (the base branch's committed copy, via `git show`,
   not the PR head's) for the project rules it hands the reviewing model. A
