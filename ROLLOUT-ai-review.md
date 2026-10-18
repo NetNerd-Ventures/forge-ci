@@ -27,6 +27,12 @@ inferred from runs).
 - **Branch protection shape (Andy, 2026-10-18 2:12 PM):** 0 required
   approvals; required checks = the repo's own CI checks + `ai-review / ai
 review`. The AI check replaces human review.
+- **Pin the context to GitHub Actions** (`integration_id` 15368, as
+  `apply-rulesets.sh` renders it) so a commit status cannot satisfy it. A PR
+  can still rewrite its own `.github/workflows/ai-review.yml` to report a fake
+  pass; the deploy gate rejects that, but on Vercel repos the ruleset is the
+  only gate, so those need an org ruleset `workflows` rule (forge-ci's
+  `ai-review.yml` run from forge-ci) to close it. Not set up anywhere yet.
 - **Deploy gate.** Repos that deploy from GitHub Actions call
   `deploy-gate.yml` (job id `deploy-gate`) before build/deploy jobs. Repos that
   deploy through the Vercel git integration cannot be gated from Actions; for
@@ -124,7 +130,7 @@ repos/NetNerd-Ventures/foundry/rulesets` by Andy):
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           { "context": "verify" },
-          { "context": "ai-review / ai review" }
+          { "context": "ai-review / ai review", "integration_id": 15368 }
         ]
       }
     }
