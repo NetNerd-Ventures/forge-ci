@@ -18,9 +18,10 @@ pointer.
   `feat(gates): pin gitleaks CLI with checksum and range scan`
   (`cursor/gitleaks-secret-scanning-1e3e` → `main`). **Open, not draft**,
   auto-merge off. Waiting on Andy; do not merge from this session.
-- This branch `cursor/agents-md-canonical-handoff-abba`: docs/config only
-  (AGENTS.md canonical, STATE.md, Cursor rules, Claude/Codex plugin
-  enablement). **Draft PR, auto-merge off, never merge.**
+- [PR #3](https://github.com/NetNerd-Ventures/forge-ci/pull/3)
+  `wip: make AGENTS.md canonical and add agent handoff files`
+  (`cursor/agents-md-canonical-handoff-abba` → `main`). **Draft**,
+  auto-merge off, never merge. Docs/config only.
 
 ## Open tasks
 
