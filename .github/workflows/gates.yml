@@ -5,6 +5,11 @@ on:
     inputs:
       forge-ci-ref:      { type: string, required: true }
       package-manager:   { type: string, default: npm }
+      # Empty: pnpm/action-setup treats an empty `version` as unset and reads
+      # `packageManager` from package.json.
+      # Setting both makes the action fail with "Multiple versions of pnpm
+      # specified", so only pass this when package.json has no packageManager.
+      pnpm-version:      { type: string, default: '' }
       node-version:      { type: string, default: '22' }
       node-options:      { type: string, default: '' }
       prebuild:          { type: string, default: '' }
@@ -33,7 +38,7 @@ jobs:
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         if: inputs.package-manager == 'pnpm'
         with:
-          version: 10
+          version: ${{ inputs.pnpm-version }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: ${{ inputs.node-version }}
@@ -73,7 +78,7 @@ jobs:
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         if: inputs.package-manager == 'pnpm'
         with:
-          version: 10
+          version: ${{ inputs.pnpm-version }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: ${{ inputs.node-version }}
@@ -132,6 +137,14 @@ jobs:
           path: .forge-ci
           token: ${{ steps.forge-ci-token.outputs.token }}
           persist-credentials: false
+      # setup-node v5 turns on package-manager caching by itself when
+      # package.json has `packageManager`, and for pnpm that runs
+      # `pnpm store path`; without pnpm on PATH the job dies with "Unable to
+      # locate executable file: pnpm". Same setup as typecheck / unit tests.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: inputs.has-migrations && inputs.package-manager == 'pnpm'
+        with:
+          version: ${{ inputs.pnpm-version }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         if: inputs.has-migrations
         with:
