@@ -189,7 +189,7 @@ jobs:
           code=$?
           set -e
           printf '%s\n' "$code" > "$out/model.exit"
-          if [ "$code" -ne 0 ] && grep -qiE 'refresh_token_reused|unauthori[sz]ed|401|expired|not logged in|log ?in' "$out/model.err" "$out/model.events"; then
+          if [ "$code" -ne 0 ] && grep -qiE 'refresh_token_reused|unauthori[sz]ed|401|not logged in' "$out/model.err" "$out/model.events"; then
             echo "Codex could not authenticate: re-seed CODEX_AUTH_JSON (see the forge-ci README, AI review secrets)." > "$out/hint"
           fi
           node .forge-ci/scripts/ai-review.mjs guard --out "$out"

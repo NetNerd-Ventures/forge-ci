@@ -269,6 +269,9 @@ export function renderAiComment({ decision, meta }) {
   return lines.join('\n').slice(0, 60000);
 }
 
+// Only the Actions bot's own comment counts: a PR author can post the marker too.
+export const findAiComment = (comments) => (comments || []).find((c) => c?.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.startsWith(AI_STICKY_MARKER)) || null;
+
 async function upsertAiComment(repo, prNumber, body) {
   const all = [];
   for (let page = 1; page <= 10; page += 1) {
@@ -276,7 +279,7 @@ async function upsertAiComment(repo, prNumber, body) {
     all.push(...batch);
     if (batch.length < 100) break;
   }
-  const existing = all.find((c) => typeof c?.body === 'string' && c.body.startsWith(AI_STICKY_MARKER));
+  const existing = findAiComment(all);
   if (existing) {
     await gh(`/repos/${repo}/issues/comments/${existing.id}`, { method: 'PATCH', body: { body }, timeoutMs: GITHUB_MS });
     return `updated (id ${existing.id})`;
