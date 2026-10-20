@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `cross-model-review.yml`: detect pnpm from the caller's `pnpm-lock.yaml` or `packageManager: pnpm@…` and run `pnpm/action-setup` before `setup-node`. setup-node v5 auto-caches from `packageManager` and failed on pnpm callers with "Unable to locate executable file: pnpm". Optional `pnpm-version` input (default empty) matches `gates.yml`. npm/yarn callers are unchanged.
+- `migrate.yml` and `deploy-status.yml`: `package-manager-cache: false` on setup-node (same no-install auto-cache failure as gates drift).
 - gates: migration drift job sets package-manager-cache: false on setup-node, fixing the post-step failure on pnpm repos ("No drift detected" then red).
 
 ## 1.3.0 — 2026-10-18

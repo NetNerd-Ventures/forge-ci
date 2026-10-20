@@ -24,6 +24,11 @@ on:
       forge-ci-ref: { type: string, required: true }
       required:     { type: boolean, default: true }
       config-path:  { type: string, default: '' }
+      # Empty: pnpm/action-setup treats an empty `version` as unset and reads
+      # `packageManager` from package.json.
+      # Setting both makes the action fail with "Multiple versions of pnpm
+      # specified", so only pass this when package.json has no packageManager.
+      pnpm-version: { type: string, default: '' }
     secrets:
       anthropic-api-key: { required: false }
       openai-api-key:    { required: false }
@@ -93,8 +98,39 @@ jobs:
           token: ${{ steps.forge-ci-token.outputs.token }}
           persist-credentials: false
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      # setup-node v5 turns on package-manager caching by itself when
+      # package.json has `packageManager`, and for pnpm that runs
+      # `pnpm store path`; without pnpm on PATH the job dies with "Unable to
+      # locate executable file: pnpm". Detect the caller, install pnpm first
+      # when needed, and pass cache only for that manager. npm/yarn stay on
+      # today's unset cache (auto-cache only if they already had packageManager).
+      - name: Detect package manager
+        id: pm
         if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        env:
+          REPO_ROOT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          bash .forge-ci/scripts/detect-package-manager.sh
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.pm.outputs.manager == 'pnpm'
+        with:
+          version: ${{ inputs.pnpm-version }}
+      # This job never installs JS deps. setup-node's cache post-step fails
+      # when the pnpm store path does not exist (gates drift hit this).
+      - name: Prepare pnpm store
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.pm.outputs.cache == 'pnpm'
+        run: |
+          set -euo pipefail
+          mkdir -p "$(pnpm store path)"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.pm.outputs.manager == 'pnpm'
+        with:
+          node-version: '22'
+          cache: ${{ steps.pm.outputs.cache }}
+          package-manager-cache: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && steps.pm.outputs.manager != 'pnpm'
         with:
           node-version: '22'
 
