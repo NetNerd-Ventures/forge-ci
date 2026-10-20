@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## Unreleased (proposed 1.3.2)
 
-- `cross-model-review.yml`: detect pnpm from the caller's `pnpm-lock.yaml` or `packageManager: pnpm@…` and run `pnpm/action-setup` before `setup-node`. setup-node v5 auto-caches from `packageManager` and failed on pnpm callers with "Unable to locate executable file: pnpm". Optional `pnpm-version` input (default empty) matches `gates.yml`. npm/yarn callers are unchanged.
+- `cross-model-review.yml`: `setup-node` sets `package-manager-cache: false` and does not install pnpm (FDY-008). This job never installs JS deps; setup-node v5 auto-caches from `packageManager` and failed pnpm callers with "Unable to locate executable file: pnpm". #10 (merged) installed pnpm from the PR's `packageManager` field next to the vendor API keys; that is reverted. The unused `pnpm-version` input from #10 is removed. Fixtures `test/fixtures/pnpm-lock-only-caller/` (lockfile, no `packageManager`) and `test/fixtures/pnpm-lock-and-field-caller/` (lockfile plus `packageManager: pnpm@…`) assert setup does not depend on pnpm.
 - `migrate.yml` and `deploy-status.yml`: `package-manager-cache: false` on setup-node (same no-install auto-cache failure as gates drift).
-- gates: migration drift job sets package-manager-cache: false on setup-node, fixing the post-step failure on pnpm repos ("No drift detected" then red).
+
+## 1.3.1 — 2026-10-18
+
+Tagged at `9433137` (`v1.3.0..v1.3.1` is #8). `v1` still points here.
+
+- `gates / migration drift`: `package-manager-cache: false` on setup-node, fixing the post-step failure on pnpm repos ("No drift detected" then red).
+- `CHANGELOG.md`: dated the 1.3.0 entry (released 2026-10-18) and noted that `v1` moved that day.
 
 ## 1.3.0 — 2026-10-18
 - `open-pr.yml`: new `ready-for-review` input (default `false`). PRs now always open as drafts unless the caller sets `ready-for-review: true`; `draft-prefix` branches stay drafts either way. The workflow never marks a PR ready.
