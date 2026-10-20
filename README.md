@@ -166,6 +166,7 @@ comment from a vendor that did not write the change.
 | `forge-ci-ref` | string | — | yes |
 | `required` | boolean | `true` | no |
 | `config-path` | string | `''` | no |
+| `pnpm-version` | string | `''` | no (empty = read `packageManager` from `package.json`; set it only when `package.json` has none). Detected automatically from `pnpm-lock.yaml` or `packageManager: pnpm@…`; npm/yarn callers need no change. |
 
 | Secret | Required |
 | --- | --- |

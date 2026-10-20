@@ -112,9 +112,12 @@ jobs:
           token: ${{ steps.forge-ci-token.outputs.token }}
           persist-credentials: false
 
+      # This job installs no JS deps. setup-node v5 auto-caches from
+      # package.json `packageManager` and for pnpm runs `pnpm store path`.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
+          package-manager-cache: false
 
       # The mapping lives here and nowhere else. Any other ref (a dispatch from
       # a feature branch that somehow passed the environment policy) is refused

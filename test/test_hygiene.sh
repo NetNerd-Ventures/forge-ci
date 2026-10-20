@@ -44,6 +44,28 @@ assert_eq "" "$bad" "no expression interpolation inside run blocks"
 assert_contains "$(cat .github/workflows/gates.yml)" "pnpm install --frozen-lockfile" "gates supports pnpm"
 assert_contains "$(cat .github/workflows/gates.yml)" "uses: pnpm/action-setup@" "gates pins pnpm/action-setup"
 
+cmr_yml=$(cat .github/workflows/cross-model-review.yml)
+assert_contains "$cmr_yml" "uses: pnpm/action-setup@" "cross-model-review pins pnpm/action-setup"
+assert_contains "$cmr_yml" "detect-package-manager.sh" "cross-model-review detects the caller package manager"
+assert_contains "$cmr_yml" "pnpm-version:" "cross-model-review declares optional pnpm-version"
+assert_contains "$cmr_yml" "cache: \${{ steps.pm.outputs.cache }}" "cross-model-review caches only the detected manager"
+assert_contains "$cmr_yml" "package-manager-cache: false" "cross-model-review disables auto-cache on the pnpm setup-node path"
+assert_eq "2" "$(grep -c "uses: actions/setup-node@" .github/workflows/cross-model-review.yml)" "cross-model-review has a pnpm setup-node path and an unchanged npm path"
+cmr_setup_node_line=$(grep -n "uses: actions/setup-node@" .github/workflows/cross-model-review.yml | head -n1 | cut -d: -f1)
+cmr_pnpm_setup_line=$(grep -n "uses: pnpm/action-setup@" .github/workflows/cross-model-review.yml | head -n1 | cut -d: -f1)
+cmr_order=0
+if [ "$cmr_pnpm_setup_line" -lt "$cmr_setup_node_line" ]; then
+  cmr_order=1
+fi
+assert_eq "1" "$cmr_order" "cross-model-review runs pnpm/action-setup before setup-node"
+
+assert_contains "$(cat .github/workflows/migrate.yml)" "package-manager-cache: false" "migrate disables setup-node auto-cache"
+assert_contains "$(cat .github/workflows/deploy-status.yml)" "package-manager-cache: false" "deploy-status disables setup-node auto-cache"
+
+assert_file "test/fixtures/package-managers/pnpm-lock/pnpm-lock.yaml" "pnpm lock fixture"
+assert_file "test/fixtures/package-managers/pnpm-field/package.json" "pnpm packageManager fixture"
+assert_file "test/fixtures/package-managers/npm/package-lock.json" "npm fixture"
+
 assert_contains "$(cat .github/workflows/migrate.yml)" "--bootstrap --yes" "migrate supports bootstrap dispatch"
 for fixture in consumer-single-tier consumer-two-tier; do
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "workflow_dispatch:" "$fixture migrate declares workflow_dispatch"
