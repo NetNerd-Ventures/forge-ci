@@ -16,8 +16,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- This PR (`wip/fix-cross-model-review-pnpm`): `cross-model-review.yml`
-  detects pnpm from the caller checkout and runs `pnpm/action-setup` before
+- [#10](https://github.com/NetNerd-Ventures/forge-ci/pull/10)
+  (`wip/fix-cross-model-review-pnpm`): `cross-model-review.yml` detects
+  pnpm from the caller checkout and runs `pnpm/action-setup` before
   `setup-node`. Same class of bug as gates drift (`Unable to locate
   executable file: pnpm`). Also `package-manager-cache: false` on migrate
   and deploy-status (tiny, same no-install auto-cache failure). Draft; do
