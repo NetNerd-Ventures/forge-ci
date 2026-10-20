@@ -1,0 +1,21 @@
+{
+  "extraKnownMarketplaces": {
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "andybass-forge": {
+      "source": {
+        "source": "github",
+        "repo": "andybass/forge"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "ponytail@ponytail": true,
+    "forge@andybass-forge": true
+  }
+}
