@@ -14,7 +14,7 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- This PR (`wip/plugin-settings-2026-10-19`): Superpowers, Ponytail and Forge plugin settings only (`.claude/settings.json`, `.codex/config.toml`). Completes the plugin files that docs-only #6 left out. No workflow, tag or release changes.
+- This PR (`wip/plugin-settings-2026-10-19`): Superpowers, Ponytail and Forge plugin settings only (`.claude/settings.json`, `.codex/config.toml` from foundry byte-for-byte). Completes the plugin files that docs-only #6 left out. No workflow, tag or release changes.
 - [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7) — AI review as the default review + deploy-gate pattern (draft).
 
 ## Open tasks
