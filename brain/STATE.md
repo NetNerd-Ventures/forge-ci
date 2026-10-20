@@ -17,7 +17,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- This PR (`wip/fix-cross-model-review-pnpm-noversion`): fix-forward from #10
+- [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11)
+  (`wip/fix-cross-model-review-pnpm-noversion`): fix-forward from #10
   (FDY-008). Drop detect/`pnpm/action-setup`/`pnpm-version` from
   `cross-model-review.yml`; one `setup-node` with `package-manager-cache:
   false` and no cache. Lockfile-only pnpm fixture proves setup does not
