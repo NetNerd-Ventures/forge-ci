@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (proposed 1.3.2)
+## 1.3.3 — 2026-10-27
+
+- `cross-model-review`: the OpenAI reviewer model is `gpt-6.1-sol` (was `gpt-6-astra`), per Andy. Consumers' OpenAI review key got HTTP 403 "does not have access to model gpt-6-astra" (Foundry run 40537879681). Id looked up 2026-10-27 at developers.openai.com/api/docs/models.
+
+## 1.3.2 — 2026-10-20
+
+Tagged at `21ae0bd` (#11).
+
 
 - `cross-model-review.yml`: `setup-node` sets `package-manager-cache: false` and does not install pnpm (FDY-008). This job never installs JS deps; setup-node v5 auto-caches from `packageManager` and failed pnpm callers with "Unable to locate executable file: pnpm". #10 (merged) installed pnpm from the PR's `packageManager` field next to the vendor API keys; that is reverted. The unused `pnpm-version` input from #10 is removed. Fixtures `test/fixtures/pnpm-lock-only-caller/` (lockfile, no `packageManager`) and `test/fixtures/pnpm-lock-and-field-caller/` (lockfile plus `packageManager: pnpm@…`) assert setup does not depend on pnpm.
 - `migrate.yml` and `deploy-status.yml`: `package-manager-cache: false` on setup-node (same no-install auto-cache failure as gates drift).

@@ -5,26 +5,19 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-10-20 (doc/fixture follow-up on #11)
+**Last pruned:** 2026-10-27 (#11 closed; OpenAI reviewer model to Sol)
 
 ## Current state
 
-- `main` at `68c0667`. Andy merged [#10](https://github.com/NetNerd-Ventures/forge-ci/pull/10)
-  on 2026-10-20 at 12:10 PM ET (`mergedAt` 16:10:05Z). That commit adds pnpm
-  detect + `pnpm/action-setup` in `cross-model-review.yml` and
-  `package-manager-cache: false` on migrate/deploy-status. Security BLOCKED
-  #10 (HIGH): the review job holds vendor API keys and must not install pnpm
-  from the PR `packageManager` field.
-- `v1` is still at `9433137` (= v1.3.1). Do not move it in this PR.
+- `main` at `21ae0bd` (#11). `v1` = `v1.3.2` = `21ae0bd`.
+- Cross-model review's OpenAI reviewer fails on consumers: HTTP 403 `does not have access to
+  model gpt-6-astra` (Foundry run 40537879681, 2026-10-27). xAI also 403s (credits/spend
+  limit), so Claude-authored PRs have no working reviewer.
 
 ## In flight
 
-- [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11)
-  (`wip/fix-cross-model-review-pnpm-noversion`): fix-forward from #10
-  (FDY-008). Drop detect/`pnpm/action-setup`/`pnpm-version`; one `setup-node`
-  with `package-manager-cache: false`. Lockfile-only and Foundry-style
-  (`packageManager: pnpm@…` + lockfile) fixtures. Draft; do not merge or
-  move `v1`.
+- `wip/review-model-gpt-6.1-sol`: OpenAI reviewer model `gpt-6-astra` -> `gpt-6.1-sol`
+  (Andy, 2026-10-27; id from developers.openai.com/api/docs/models). Draft.
 - [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
   Ponytail and Forge plugin settings (draft).
 - [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7) — AI review as
@@ -43,6 +36,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   18:40 UTC by Andy (gates `pnpm-version` + drift pnpm setup).
 - [#10](https://github.com/NetNerd-Ventures/forge-ci/pull/10) — merged 2026-10-20
   12:10 PM ET by Andy (`68c0667`).
+- [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11) — merged 2026-10-20
+  16:41 UTC (`21ae0bd`), released as `v1.3.2`.
 
 ## Open tasks
 
@@ -53,5 +48,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: merge go for #11 (then cut `v1.3.2` and move `v1`) so callers pick up
-  cache-off without the #10 install-pnpm path.
+- Andy: merge go for the Sol PR, then cut `v1.3.3` and move `v1` so callers pick it up.
+  Confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
+- Andy: xAI credits / spending limit for the review key.

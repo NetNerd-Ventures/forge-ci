@@ -4,7 +4,7 @@
     "models: the exact model id sent to each vendor. Looked up from the vendor's",
     "  own docs on the date in lookedUp; do not guess a newer id, look it up again.",
     "  anthropic: https://docs.claude.com (claude-api skill model table), no date suffix.",
-    "  openai: https://developers.openai.com/api/docs/models (GPT-6 Astra, the flagship).",
+    "  openai: https://developers.openai.com/api/docs/models (GPT-6.1 Sol; Andy chose it over Astra 2026-10-27).",
     "  xai: https://docs.x.ai/docs/models (Grok 4.6, recommended for code).",
     "authors: email domains that identify a vendor in the commit author email or a",
     "  Co-Authored-By trailer, matched case-insensitively on the domain or a",
@@ -25,12 +25,12 @@
   ],
   "models": {
     "anthropic": "claude-opus-5",
-    "openai": "gpt-6-astra",
+    "openai": "gpt-6.1-sol",
     "xai": "grok-4.6"
   },
   "lookedUp": {
     "anthropic": "2026-09-17",
-    "openai": "2026-09-17",
+    "openai": "2026-10-27",
     "xai": "2026-09-17"
   },
   "authors": {
