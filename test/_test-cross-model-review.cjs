@@ -75,6 +75,10 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     assertReviewerNotAuthor,
     review,
     resolveConfig,
+    parseAllowlist,
+    lastLabeler,
+    shouldRemoveOverride,
+    overrideHonoured,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -499,6 +503,121 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     eq(r2.status === 0 && r2.stdout.includes('(cap 7)'), true, 'the base copy wins over the head edit');
     const r3 = dry([]);
     eq(r3.status === 0 && !r3.stdout.includes('config:'), true, 'no config-path: dry run output unchanged');
+  }
+
+  // ── S-F14-2: override covers one head; optional labeler allowlist ──────
+
+  {
+    eq(parseAllowlist(''), [], 'allowlist: empty input is empty');
+    eq(parseAllowlist(undefined), [], 'allowlist: unset is empty');
+    eq(parseAllowlist(' AndyBass, @other ,,'), ['andybass', 'other'], 'allowlist: trims, drops @ and blanks, folds case');
+
+    const ev = (event, name, login, at) => ({ event, label: { name }, actor: { login }, created_at: at });
+    eq(lastLabeler([]), null, 'lastLabeler: no events');
+    eq(lastLabeler([ev('labeled', 'bug', 'a', '2026-01-01T00:00:00Z')]), null, 'lastLabeler: another label does not count');
+    eq(lastLabeler([
+      ev('labeled', 'review-override', 'andy', '2026-01-01T00:00:00Z'),
+      ev('unlabeled', 'review-override', 'andy', '2026-01-02T00:00:00Z'),
+      ev('labeled', 'Review-Override', 'mallory', '2026-01-03T00:00:00Z'),
+    ]), 'mallory', 'lastLabeler: the most recent labeled event wins, label case folded');
+    eq(lastLabeler([
+      ev('labeled', 'review-override', 'mallory', '2026-01-03T00:00:00Z'),
+      ev('labeled', 'review-override', 'andy', '2026-01-01T00:00:00Z'),
+    ]), 'mallory', 'lastLabeler: most recent by created_at, not by list position');
+
+    const OV = ['review-override'];
+    for (const event of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled', 'unlabeled']) {
+      eq(shouldRemoveOverride({ failClosed: false, event, labels: OV }), false, `remove: flag off never removes (${event}, as v1.3.3)`);
+      eq(shouldRemoveOverride({ failClosed: true, event, labels: OV }), event === 'synchronize', `remove: fail-closed removes only on synchronize (${event})`);
+    }
+    eq(shouldRemoveOverride({ failClosed: true, event: 'synchronize', labels: ['bug'] }), false, 'remove: nothing to remove without the label');
+
+    const table = [
+      // failClosed, allowlist, labeler, honoured
+      [false, [], 'mallory', true],
+      [false, ['andybass'], 'mallory', true],
+      [true, [], 'mallory', true],
+      [true, [], null, true],
+      [true, ['andybass'], 'andybass', true],
+      [true, ['andybass'], 'AndyBass', true],
+      [true, ['andybass'], 'mallory', false],
+      [true, ['andybass'], null, false],
+    ];
+    for (const [failClosed, allowlist, labeler, want] of table) {
+      eq(overrideHonoured({ failClosed, allowlist, labeler }), want, `honoured: failClosed=${failClosed} allowlist=${allowlist} labeler=${labeler}`);
+    }
+  }
+  {
+    // End to end through main() with fetch stubbed (no network): records
+    // every GitHub call and answers issue events from STUB_EVENTS.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-ov-'));
+    const stub = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(stub, `import fs from 'node:fs';
+globalThis.fetch = async (url, init = {}) => {
+  const method = init.method || 'GET';
+  fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ method, url, body: init.body || null }) + '\\n');
+  let out = [];
+  if (method === 'POST') out = { id: 1 };
+  else if (method === 'GET' && url.includes('/events')) out = JSON.parse(process.env.STUB_EVENTS || '[]');
+  return new Response(JSON.stringify(out), { status: 200 });
+};
+`);
+    const consumer = path.join(dir, 'repo');
+    fs.mkdirSync(consumer);
+    const g = (...a) => spawnSync('git', a, { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# rules\n');
+    g('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.');
+    g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+    fs.writeFileSync(path.join(consumer, 'a.txt'), 'a\n');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'human');
+    g('branch', 'human');
+    fs.writeFileSync(path.join(consumer, 'b.txt'), 'b\n');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'ai\n\nCo-Authored-By: Claude <noreply@anthropic.com>');
+    let n = 0;
+    const run = ({ event, extra = [], allowlist = '', events = [], base = 'HEAD~2' }) => {
+      const log = path.join(dir, `log-${n++}.jsonl`);
+      fs.writeFileSync(log, '');
+      const env = {
+        ...process.env, REPO_ROOT: consumer, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '5', EVENT_NAME: event, ACTOR: 'pusher',
+        PR_LABELS: '["review-override"]', GITHUB_TOKEN: 'stub', OVERRIDE_ALLOWLIST: allowlist,
+        STUB_LOG: log, STUB_EVENTS: JSON.stringify(events),
+      };
+      for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GITHUB_STEP_SUMMARY']) delete env[k];
+      const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, SCRIPT, '--base', base, ...extra], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+      const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const posted = calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body).body).join('\n');
+      return { ...r, calls, posted };
+    };
+    const del = (calls) => calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
+    const evGets = (calls) => calls.filter((c) => c.url.includes('/events'));
+    const labeledBy = (login) => [{ event: 'labeled', label: { name: 'review-override' }, actor: { login }, created_at: '2026-01-01T00:00:00Z' }];
+
+    // (a) synchronize: fail-closed removes the label, and the new head is reviewed.
+    const syncOff = run({ event: 'synchronize' });
+    eq(del(syncOff.calls), [], 'flag off, synchronize: label not removed (v1.3.3)');
+    const syncOn = run({ event: 'synchronize', extra: ['--fail-closed'] });
+    eq(del(syncOn.calls), ['https://api.github.com/repos/o/r/issues/5/labels/review-override'], 'fail-closed, synchronize: the override label is removed');
+    eq(syncOn.status === 1 && /OPENAI_API_KEY is not set/.test(syncOn.stderr), true, 'fail-closed, synchronize: the new head is reviewed, not overridden');
+    const syncList = run({ event: 'synchronize', extra: ['--fail-closed'], base: 'HEAD~2', allowlist: 'andybass' });
+    eq(del(syncList.calls).length, 1, 'fail-closed, synchronize: removal happens with an allowlist too');
+
+    // (b) allowlist, human-only change (unknown author: only the override can pass it).
+    const humanRun = (o) => {
+      g('checkout', '-q', 'human');
+      try { return run({ base: 'HEAD~1', event: 'opened', extra: ['--fail-closed'], ...o }); } finally { g('checkout', '-q', 'main'); }
+    };
+    const noList = humanRun({ events: labeledBy('mallory') });
+    eq(noList.status === 0 && evGets(noList.calls).length === 0, true, 'fail-closed, empty allowlist: the label is honoured from anyone, events not read (as before)');
+    const ok = humanRun({ allowlist: 'andybass', events: labeledBy('AndyBass') });
+    eq(ok.status === 0 && evGets(ok.calls).length === 1, true, 'allowlist: label applied by an allowlisted login passes');
+    const bad = humanRun({ allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(bad.status, 1, 'allowlist: label applied by someone else is ignored, unknown author fails');
+    eq(bad.posted.includes('applied by @mallory') && bad.posted.includes('author vendor unknown'), true, 'allowlist: the comment says who applied the ignored label');
+    const offList = humanRun({ extra: [], allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(evGets(offList.calls).length, 0, 'flag off: the allowlist is not consulted (v1.3.3)');
   }
 
   if (fail.length) {

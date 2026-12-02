@@ -25,6 +25,10 @@ name: cross-model-review
 # required name stays "Expected" until the ready run reports it; a
 # merge_group run fails; and the script fails a change whose commits name no
 # AI vendor (`author vendor unknown`) instead of treating it as human.
+# Also under fail-closed: any other trigger fails; a push removes the
+# review-override label (one override covers one head); and with
+# `override-allowlist` set, the label counts only if an allowlisted login
+# applied it (issue events API, read with the job's pull-requests scope).
 
 on:
   workflow_call:
@@ -33,6 +37,9 @@ on:
       required:     { type: boolean, default: true }
       config-path:  { type: string, default: '' }
       fail-closed:  { type: boolean, default: false }
+      # fail-closed only: comma-separated logins whose review-override label
+      # counts. Empty = the label counts whoever applied it (as v1.3.3).
+      override-allowlist: { type: string, default: '' }
     secrets:
       anthropic-api-key: { required: false }
       openai-api-key:    { required: false }
@@ -150,6 +157,7 @@ jobs:
           REQUIRED: ${{ inputs.required }}
           CONFIG_PATH: ${{ inputs.config-path }}
           FAIL_CLOSED: ${{ inputs.fail-closed }}
+          OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$PR_BASE_REF"

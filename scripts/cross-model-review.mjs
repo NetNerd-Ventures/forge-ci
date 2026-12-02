@@ -17,7 +17,8 @@
  * the wrong vendor is not detectable here.
  *
  * Verdict: any critical/high finding fails the check unless the PR carries
- * the `review-override` label. A review that could not run (every eligible
+ * the `review-override` label (with --fail-closed: removed on each push, and
+ * honoured only from OVERRIDE_ALLOWLIST logins when that is set). A review that could not run (every eligible
  * vendor failed, the diff is over the cap, the comment could not be written)
  * exits 1. A missing review never reads as a clean one.
  *
@@ -208,6 +209,35 @@ export function checkDiffSize(diff, config) {
 /** GitHub label names are case-insensitive, so the match folds case. */
 export function hasOverride(labels) {
   return Array.isArray(labels) && labels.some((l) => typeof l === 'string' && l.toLowerCase() === OVERRIDE_LABEL);
+}
+
+const isOverride = (l) => typeof l === 'string' && l.toLowerCase() === OVERRIDE_LABEL;
+export const withoutOverride = (labels) => labels.filter((l) => !isOverride(l));
+
+/** override-allowlist input: comma-separated GitHub logins, case folded. */
+export function parseAllowlist(raw) {
+  return String(raw || '').split(',').map((s) => s.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
+}
+
+/** Login on the most recent `labeled` event for the override label (issue events API), or null. */
+export function lastLabeler(events) {
+  let last = null;
+  for (const e of events || []) {
+    if (e?.event !== 'labeled' || !isOverride(e.label?.name)) continue;
+    if (!last || String(e.created_at) >= String(last.created_at)) last = e;
+  }
+  return last?.actor?.login || null;
+}
+
+/** fail-closed only: a push removes the override, so one override covers one head. */
+export function shouldRemoveOverride({ failClosed, event, labels }) {
+  return Boolean(failClosed) && event === 'synchronize' && hasOverride(labels);
+}
+
+/** fail-closed with a non-empty allowlist: the label counts only if an allowlisted login applied it. */
+export function overrideHonoured({ failClosed, allowlist, labeler }) {
+  if (!failClosed || !allowlist.length) return true;
+  return Boolean(labeler) && allowlist.includes(labeler.toLowerCase());
 }
 
 export function evaluateVerdict({ findings, labels, event, actor, advisory = false }) {
@@ -591,7 +621,7 @@ async function main() {
   const env = process.env;
   const event = env.EVENT_NAME || '';
   const actor = env.ACTOR || 'unknown';
-  const labels = parseLabels(env.PR_LABELS);
+  let labels = parseLabels(env.PR_LABELS);
 
   const log = git(['log', `--format=%ae%n%(trailers:key=Co-Authored-By,valueonly)`, `${args.base}..HEAD`]);
   const { authors, ai } = detectAuthorVendors(log, config);
@@ -602,9 +632,10 @@ async function main() {
   // rewrite the standard it is graded against.
   const rules = git(['show', `${args.base}:CLAUDE.md`]);
   const prompt = buildPrompt({ rules, title: env.PR_TITLE || '(no title)', body: env.PR_BODY || '', diff });
-  const gate = authorshipVerdict({ ai, config, failClosed: args.failClosed, labels, event, actor, advisory: args.advisory });
+  const gateFor = () => authorshipVerdict({ ai, config, failClosed: args.failClosed, labels, event, actor, advisory: args.advisory });
 
   if (args.dryRun) {
+    const gate = gateFor();
     console.log(`base:            ${args.base}`);
     console.log(`author vendors:  ${authors.join(', ') || '(none)'}`);
     console.log(`ai vendors:      ${ai.join(', ') || '(none)'}`);
@@ -620,7 +651,36 @@ async function main() {
   }
 
   const target = commentTarget(env);
-  const finish = async ({ reviewerUsed, findings, wouldDoDifferently, verdict, note }) => {
+  // fail-closed only (S-F14-2): one override covers one head, and with an
+  // allowlist only an allowlisted login's label counts. Otherwise the run
+  // goes on as if the label were absent; overrideNote says why.
+  let overrideNote = '';
+  if (args.failClosed && hasOverride(labels)) {
+    const issue = `/repos/${target.repo}/issues/${target.prNumber}`;
+    const allowlist = parseAllowlist(env.OVERRIDE_ALLOWLIST);
+    if (shouldRemoveOverride({ failClosed: true, event, labels })) {
+      // A GITHUB_TOKEN label change starts no new workflow run.
+      await gh(`${issue}/labels/${encodeURIComponent(labels.find(isOverride))}`, { method: 'DELETE', timeoutMs: config.timeouts.githubMs });
+      labels = withoutOverride(labels);
+      overrideNote = `The \`${OVERRIDE_LABEL}\` label was removed: it covered the previous head only (fail-closed). Re-apply it to override this head.`;
+    } else if (allowlist.length) {
+      const events = [];
+      for (let page = 1; page <= 10; page += 1) {
+        const batch = await gh(`${issue}/events?per_page=100&page=${page}`, { timeoutMs: config.timeouts.githubMs });
+        events.push(...batch);
+        if (batch.length < 100) break;
+      }
+      const labeler = lastLabeler(events);
+      if (!overrideHonoured({ failClosed: true, allowlist, labeler })) {
+        labels = withoutOverride(labels);
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label was applied by @${labeler || 'unknown'}, who is not in override-allowlist; it is ignored.`;
+      }
+    }
+  }
+  const gate = gateFor();
+
+  const finish = async ({ reviewerUsed, findings, wouldDoDifferently, verdict, note: runNote }) => {
+    const note = [overrideNote, runNote].filter(Boolean).join('\n\n');
     const body = renderComment({ reviewer: reviewerUsed, authors, findings, wouldDoDifferently, verdict, note });
     const result = await upsertComment(target.repo, target.prNumber, body, config.timeouts.githubMs);
     console.log(`sticky comment ${result.action} (id ${result.id})`);

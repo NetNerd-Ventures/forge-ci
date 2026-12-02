@@ -47,6 +47,15 @@ rv=$(step_run "Review the diff against the base branch")
 # shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_contains "$rv" '[ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)' "the script gets --fail-closed only when the input is true"
 
+# S-F14-2: the labeler allowlist is a string input, default empty (= label
+# honoured from anyone, as v1.3.3), reaching the script through env only.
+assert_eq "1" "$(grep -cE "^      override-allowlist: +\{ type: string, default: '' \}$" "$wf")" "override-allowlist is declared string, default empty"
+# shellcheck disable=SC2016 # literal workflow text, not an expansion
+assert_eq "1" "$(grep -c 'OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}' "$wf")" "override-allowlist reaches the review step through env"
+assert_eq "" "$(grep -nE '^      (issues|checks|statuses|actions):' "$wf" || true)" "no permission added for the label removal or the events lookup"
+assert_eq "contents: read
+pull-requests: write" "$(awk '/^    permissions:/ { p=1; next } p && /^      [a-z-]+:/ { sub(/^ +/, ""); print; next } p { exit }' "$wf")" "job permissions stay contents read, pull-requests write"
+
 # Acceptance 4: the fail-closed forms are a distinct name and a failure,
 # never a conclusion GitHub counts as passing.
 assert_eq "" "$(grep -nE 'neutral|skipped|continue-on-error|check-runs' "$wf" || true)" "no neutral, skipped, continue-on-error or check-runs"
