@@ -5,19 +5,21 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-10-27 (#11 closed; OpenAI reviewer model to Sol)
+**Last pruned:** 2026-12-02 (#12 closed, `v1` = v1.3.3; CMD-016 fail-closed PR opened)
 
 ## Current state
 
-- `main` at `21ae0bd` (#11). `v1` = `v1.3.2` = `21ae0bd`.
+- `main` at `048733a` (#12). `v1` = `v1.3.3` = `048733a` (checked 2026-12-02).
 - Cross-model review's OpenAI reviewer fails on consumers: HTTP 403 `does not have access to
   model gpt-6-astra` (Foundry run 40537879681, 2026-10-27). xAI also 403s (credits/spend
   limit), so Claude-authored PRs have no working reviewer.
 
 ## In flight
 
-- `wip/review-model-gpt-6.1-sol`: OpenAI reviewer model `gpt-6-astra` -> `gpt-6.1-sol`
-  (Andy, 2026-10-27; id from developers.openai.com/api/docs/models). Draft.
+- `task/CMD-016-fail-closed-review`: opt-in `fail-closed` input for cross-model review
+  (unknown author fails, draft renamed, merge queue fails; sticky comment must be by
+  `github-actions[bot]`). Draft PR; CHANGELOG `1.3.4` proposed, not released. Next: Andy's
+  words naming forge-ci to merge, tag `v1.3.4` and move `v1`. Overlaps draft #7 (script + test).
 - [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
   Ponytail and Forge plugin settings (draft).
 - [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7) — AI review as
@@ -38,6 +40,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   12:10 PM ET by Andy (`68c0667`).
 - [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11) — merged 2026-10-20
   16:41 UTC (`21ae0bd`), released as `v1.3.2`.
+- [#12](https://github.com/NetNerd-Ventures/forge-ci/pull/12) — merged 2026-10-27
+  17:00 UTC (`048733a`), released as `v1.3.3` (OpenAI reviewer `gpt-6.1-sol`).
 
 ## Open tasks
 
@@ -48,6 +52,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: merge go for the Sol PR, then cut `v1.3.3` and move `v1` so callers pick it up.
-  Confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
+- Andy: release words for the CMD-016 PR (merge, tag `v1.3.4`, move `v1`). Nothing is tagged yet.
+- Andy: confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
 - Andy: xAI credits / spending limit for the review key.

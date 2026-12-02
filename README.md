@@ -158,7 +158,8 @@ prerequisites"). `promote.yml` owns the integration→production PR.
 
 ### `cross-model-review.yml`
 
-Caller job id: `review`. Job name `cross-model review`. Posts one sticky PR
+Caller job id: `review`. Job name `cross-model review` (a draft run under
+`fail-closed: true` is `cross-model review (draft, not reviewed)`). Posts one sticky PR
 comment from a vendor that did not write the change.
 
 | Input | Type | Default | Required |
@@ -166,6 +167,7 @@ comment from a vendor that did not write the change.
 | `forge-ci-ref` | string | — | yes |
 | `required` | boolean | `true` | no |
 | `config-path` | string | `''` | no |
+| `fail-closed` | boolean | `false` | no |
 
 | Secret | Required |
 | --- | --- |
@@ -174,6 +176,56 @@ comment from a vendor that did not write the change.
 | `xai-api-key` | no |
 | `app-id` | no, but the forge-ci checkout fails without it |
 | `app-private-key` | no, but the forge-ci checkout fails without it |
+
+#### `fail-closed` (opt-in)
+
+Off (the default), the workflow behaves exactly as v1.3.3. Draft PRs and
+`merge_group` runs pass under the real check name without a review, and a
+change with no AI vendor in its commits is reviewed as human-only (xAI
+reviews). GitHub counts every non-failing conclusion as satisfying a
+required check, so with the flag off those passes can satisfy
+`review / cross-model review` on a SHA that was never reviewed.
+
+With `fail-closed: true`:
+
+- **Unknown author fails.** The author vendor is known only when a commit
+  since the base has an author email or `Co-Authored-By` trailer on a
+  domain in the config's `authors` list. Anything else counts as unknown:
+  human-only, Dependabot, no commits, stripped or unmatched trailers, or
+  a vendor the config does not list (xAI, Cursor). An unknown author gets
+  no model call. The verdict is `FAIL: author vendor unknown: ...`, with
+  the fix in the sticky comment, and the exit is 1 (0 under
+  `required: false`, where the comment says `ADVISORY (would FAIL)`). The
+  `review-override` label still passes it.
+- **Drafts never report the real name.** A draft PR run is named
+  `cross-model review (draft, not reviewed)`, so the required
+  `review / cross-model review` stays "Expected" until the
+  `ready_for_review` run (or a later non-draft push) reports it.
+- **The merge queue fails.** A `merge_group` run keeps the real name and
+  fails with `merge queue is not supported with fail-closed`, because the
+  PR-level review cannot be verified there. Drop `merge_group` from the
+  caller, or leave fail-closed off.
+
+Always on, whatever the flag: before every vendor call the script asserts
+that the vendor is not a detected author, and the sticky comment is the
+first marker comment by `github-actions[bot]`. A marker comment by anyone
+else is ignored, and the script posts its own.
+
+Limit: authorship comes from commit metadata, which the PR author
+controls. A trailer that names the wrong vendor (for example a forged
+`openai.com` trailer on Claude-written code) cannot be detected. In that
+case the same vendor that wrote the code may review it. This check does
+not replace human or agent review, and the override label should be
+restricted to the repo owner.
+
+#### Making the review a required check
+
+1. Set `fail-closed: true` in the caller (see
+   `test/fixtures/consumer-fail-closed/`) once the `v1` you pin declares
+   it. A caller that passes an input the callee does not declare fails.
+2. Set `required: true`.
+3. Add `<caller job id> / cross-model review` (for example
+   `review / cross-model review`) to the branch ruleset's required checks.
 
 ### `migrate.yml`
 

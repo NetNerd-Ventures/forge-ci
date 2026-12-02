@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.4 — proposed, not released
+
+Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the sticky-comment author check below.
+
+- `cross-model-review.yml`: new input `fail-closed` (boolean, default `false`). When true, a draft PR run is named `cross-model review (draft, not reviewed)`, so the required `review / cross-model review` is never reported by a draft. A `merge_group` run fails instead of passing. The script gets `--fail-closed`.
+- `scripts/cross-model-review.mjs --fail-closed`: a change with no AI vendor from config `authors` in its commits (`author vendor unknown`) fails without a model call. `review-override` still passes it.
+- `scripts/cross-model-review.mjs` (always on): a runtime assertion before every vendor call that the vendor is not a detected author; `findStickyComment` accepts only a `github-actions[bot]` comment, so a marker comment posted by anyone else is ignored and a fresh one is created.
+- New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
+- Release (only with Andy's go): merge, create the immutable `v1.3.4` tag on the merge commit, then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.3.3`, which stays at `048733a`.
+
 ## 1.3.3 — 2026-10-27
 
 - `cross-model-review`: the OpenAI reviewer model is `gpt-6.1-sol` (was `gpt-6-astra`), per Andy. Consumers' OpenAI review key got HTTP 403 "does not have access to model gpt-6-astra" (Foundry run 40537879681). Id looked up 2026-10-27 at developers.openai.com/api/docs/models.
