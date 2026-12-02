@@ -61,6 +61,16 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # fail-closed only: any other trigger (push, workflow_dispatch, ...)
+      # would skip every step below and pass under the real name unreviewed.
+      - name: Unsupported event
+        if: inputs.fail-closed && github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          echo "::error::fail-closed: event $EVENT_NAME is not supported; the review runs only on pull_request. Remove that trigger from the caller or turn fail-closed off"
+          exit 1
+
       - name: Merge queue
         if: github.event_name == 'merge_group'
         env:

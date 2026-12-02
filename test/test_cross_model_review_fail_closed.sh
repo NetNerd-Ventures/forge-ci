@@ -31,6 +31,18 @@ assert_eq "1" "$(FAIL_CLOSED=true bash -c "$mq" >/dev/null 2>&1; echo $?)" "merg
 # shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_eq "2" "$(grep -c 'FAIL_CLOSED: ${{ inputs.fail-closed }}' "$wf")" "fail-closed reaches the merge-queue and review steps through env"
 
+# S-F14-1: under fail-closed, an event other than pull_request or merge_group
+# would skip every step and pass under the real name; the first step fails it.
+first_step=$(awk '/^    steps:/ { s=1; next } s && /^      - name: / { sub(/^      - name: /, ""); print; exit }' "$wf")
+assert_eq "Unsupported event" "$first_step" "the unsupported-event step is the first step"
+ue_if=$(awk '/^      - name: Unsupported event$/ { hit=1; next } hit && /^        if: / { sub(/^        if: /, ""); print; exit }' "$wf")
+assert_eq "inputs.fail-closed && github.event_name != 'pull_request' && github.event_name != 'merge_group'" "$ue_if" "the unsupported-event step runs only under fail-closed on other events"
+ue=$(step_run "Unsupported event")
+assert_eq "1" "$(EVENT_NAME=push bash -c "$ue" >/dev/null 2>&1; echo $?)" "the unsupported-event step fails"
+assert_contains "$(EVENT_NAME=push bash -c "$ue" 2>&1)" "::error::fail-closed: event push is not supported" "the unsupported-event step names the event"
+# shellcheck disable=SC2016 # literal workflow text, not an expansion
+assert_contains "$wf_text" 'EVENT_NAME: ${{ github.event_name }}' "the event reaches the step through env"
+
 rv=$(step_run "Review the diff against the base branch")
 # shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_contains "$rv" '[ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)' "the script gets --fail-closed only when the input is true"
