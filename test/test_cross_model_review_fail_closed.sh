@@ -59,6 +59,7 @@ checkout_step() {
 checkout_if() {
   awk -v want="$1" '/uses: actions\/checkout@/ { n++ } n == want && /^        if: / { sub(/^        if: /, ""); print; exit }' "$wf"
 }
+# shellcheck disable=SC2016 # literal workflow text, not an expansion
 v133_head_co='      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # The head commit, not the synthetic merge commit the event checks
