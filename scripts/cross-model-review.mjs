@@ -80,7 +80,28 @@ export const REVIEW_SCHEMA = {
 // ── config ────────────────────────────────────────────────────────────────
 
 export function loadConfig(file = path.join(HERE, 'cross-model-review.config.json')) {
-  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return validateConfig(JSON.parse(fs.readFileSync(file, 'utf8')));
+}
+
+/**
+ * A consumer's config-path is read from the base branch (`show` gets
+ * "<base>:<path>", i.e. `git show`), like the rules: a PR cannot rewrite
+ * the authors, models or caps it is graded with. A path missing on base
+ * falls back to the forge-ci default, never to the PR head's copy.
+ */
+export function resolveConfig({ configPath, base, show }) {
+  if (!configPath) return { config: loadConfig(), source: 'forge-ci default' };
+  const spec = `${base}:${configPath}`;
+  let text;
+  try {
+    text = show(spec);
+  } catch {
+    return { config: loadConfig(), source: `forge-ci default (${configPath} is not on ${base})` };
+  }
+  return { config: validateConfig(JSON.parse(text)), source: spec };
+}
+
+function validateConfig(cfg) {
   for (const v of VENDORS) {
     if (typeof cfg.models?.[v] !== 'string' || !cfg.models[v]) throw new Error(`config: models.${v} missing`);
     if (typeof cfg.lookedUp?.[v] !== 'string') throw new Error(`config: lookedUp.${v} missing`);
@@ -527,8 +548,12 @@ export function renderSummary({ verdict, authors, reviewerUsed, note }) {
 
 // ── main ──────────────────────────────────────────────────────────────────
 
-function git(args) {
-  return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function git(args, stdio) {
+  return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio });
+}
+
+function baseConfig(args) {
+  return resolveConfig({ configPath: args.config, base: args.base, show: (spec) => git(['show', spec], ['ignore', 'pipe', 'ignore']) });
 }
 
 export function parseArgs(argv) {
@@ -562,7 +587,7 @@ export function parseLabels(raw) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const config = loadConfig(args.config || undefined);
+  const { config, source: configSource } = baseConfig(args);
   const env = process.env;
   const event = env.EVENT_NAME || '';
   const actor = env.ACTOR || 'unknown';
@@ -588,6 +613,7 @@ async function main() {
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
     console.log(`prompt length:   system ${prompt.system.length} chars, user ${prompt.user.length} chars`);
     console.log(`labels:          ${labels.join(', ') || '(none)'}`);
+    if (args.config) console.log(`config:          ${configSource}`);
     if (args.failClosed) console.log(`fail-closed:     ${gate ? gate.reason : 'AI author detected, review runs'}`);
     console.log('dry run: no network calls made');
     return 0;
@@ -666,8 +692,7 @@ async function reportFailure(err) {
   if (process.argv.includes('--dry-run')) return advisory ? 0 : 1;
   try {
     const target = commentTarget(process.env);
-    const args = parseArgs(process.argv.slice(2));
-    const config = loadConfig(args.config || undefined);
+    const { config } = baseConfig(parseArgs(process.argv.slice(2)));
     const body = renderComment({
       reviewer: null, authors: null, findings: null, wouldDoDifferently: '',
       verdict: { pass: advisory, blocking: 0, overridden: false, skipModel: true, reason: 'the review did not run', advisory },

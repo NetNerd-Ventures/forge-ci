@@ -74,6 +74,7 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     authorshipVerdict,
     assertReviewerNotAuthor,
     review,
+    resolveConfig,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -447,6 +448,57 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     eq(dry.status === 0 && dry.stdout.includes('fail-closed:     author vendor unknown'), true, 'dry run reports the fail-closed outcome');
     const dryOff = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
     eq(dryOff.status === 0 && !dryOff.stdout.includes('fail-closed'), true, 'flag off: dry run output has no fail-closed line');
+  }
+
+  // ── S-F14-4: config-path is read from the base branch, not the PR head ──
+
+  {
+    const seen = [];
+    const showOf = (files) => (spec) => {
+      seen.push(spec);
+      if (!(spec in files)) throw new Error(`fatal: path not in ${spec}`);
+      return files[spec];
+    };
+    const def = resolveConfig({ configPath: '', base: 'origin/main', show: showOf({}) });
+    eq(JSON.stringify(def.config) === JSON.stringify(loadConfig()) && seen.length === 0, true,
+      'no config-path: the forge-ci default config, git is not asked (as v1.3.3)');
+    const cap7 = JSON.stringify({ ...loadConfig(), diffCapBytes: 7 });
+    const onBase = resolveConfig({ configPath: 'cfg.json', base: 'origin/main', show: showOf({ 'origin/main:cfg.json': cap7 }) });
+    eq(onBase.config.diffCapBytes, 7, 'config-path on base: the base copy is used');
+    eq(seen.includes('origin/main:cfg.json'), true, 'config-path is read as <base>:<path>');
+    eq(onBase.source, 'origin/main:cfg.json', 'config source names the base ref and path');
+    const missing = resolveConfig({ configPath: 'cfg.json', base: 'origin/main', show: showOf({}) });
+    eq(JSON.stringify(missing.config) === JSON.stringify(loadConfig()), true, 'config-path missing on base: falls back to the default config');
+    eq(missing.source, 'forge-ci default (cfg.json is not on origin/main)', 'fallback is named in the source');
+    throws(() => resolveConfig({ configPath: 'cfg.json', base: 'b', show: showOf({ 'b:cfg.json': '{"models":{}}' }) }),
+      /config: models\.anthropic missing/, 'an invalid config on base still fails');
+    throws(() => resolveConfig({ configPath: 'cfg.json', base: 'b', show: showOf({ 'b:cfg.json': 'not json' }) }),
+      /JSON/, 'a non-JSON config on base fails');
+  }
+  {
+    // End to end: the PR head's working-tree copy of config-path is ignored.
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-cfgbase-'));
+    const commit = (msg) => {
+      spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+      spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', msg], { cwd: consumer });
+    };
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# rules\n');
+    commit('init');
+    fs.writeFileSync(path.join(consumer, 'cfg.json'), JSON.stringify({ ...loadConfig(), diffCapBytes: 7 }));
+    commit('head adds a config');
+    const dry = (extra) => spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1', ...extra], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    const r1 = dry(['--config', 'cfg.json']);
+    eq(r1.status === 0 && r1.stdout.includes(`(cap ${loadConfig().diffCapBytes})`), true, 'a config only on the PR head is ignored: default cap');
+    eq(r1.stdout.includes('config:          forge-ci default (cfg.json is not on HEAD~1)'), true, 'dry run names the fallback');
+    fs.writeFileSync(path.join(consumer, 'cfg.json'), JSON.stringify({ ...loadConfig(), diffCapBytes: 9 }));
+    commit('head edits the config');
+    const r2 = dry(['--config', 'cfg.json']);
+    eq(r2.status === 0 && r2.stdout.includes('(cap 7)'), true, 'the base copy wins over the head edit');
+    const r3 = dry([]);
+    eq(r3.status === 0 && !r3.stdout.includes('config:'), true, 'no config-path: dry run output unchanged');
   }
 
   if (fail.length) {
