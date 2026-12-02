@@ -104,6 +104,9 @@ jobs:
           # three-dot.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          # The job holds vendor keys; keep GITHUB_TOKEN out of .git/config.
+          # The one base fetch below passes it for that command only.
+          persist-credentials: false
 
       # forge-ci is private: the caller's GITHUB_TOKEN cannot read it, so an
       # app token scoped to this one repo, read-only, fetches the scripts.
@@ -160,7 +163,12 @@ jobs:
           OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$PR_BASE_REF"
+          # Same header actions/checkout uses, via env (not argv, not
+          # .git/config), for this fetch only; private repos need it.
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git fetch --no-tags origin "$PR_BASE_REF"
           args=(--base "origin/$PR_BASE_REF")
           [ "$REQUIRED" = "true" ] || args+=(--advisory)
           [ -z "$CONFIG_PATH" ] || args+=(--config "$CONFIG_PATH")

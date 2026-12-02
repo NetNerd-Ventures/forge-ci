@@ -47,6 +47,38 @@ rv=$(step_run "Review the diff against the base branch")
 # shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_contains "$rv" '[ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)' "the script gets --fail-closed only when the input is true"
 
+# S-F14-3: the PR-head checkout does not persist GITHUB_TOKEN in .git/config;
+# the one base fetch gets it through GIT_CONFIG_* env for that command only.
+assert_eq "2" "$(grep -c 'uses: actions/checkout@' "$wf")" "two checkouts (PR head, forge-ci)"
+assert_eq "2" "$(grep -c 'persist-credentials: false' "$wf")" "neither checkout persists credentials"
+head_co=$(awk '/uses: actions\/checkout@/ { n++ } n == 1 && /^ +- / && seen { exit } n == 1 { seen=1; print }' "$wf")
+assert_contains "$head_co" "persist-credentials: false" "the PR-head checkout sets persist-credentials: false"
+stub=$(mktemp -d)
+cat > "$stub/git" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'git %s\n' "$*"; printf 'count=%s key=%s value=%s\n' "${GIT_CONFIG_COUNT-}" "${GIT_CONFIG_KEY_0-}" "${GIT_CONFIG_VALUE_0-}"; } >> "$STUB_LOG"
+STUB
+cat > "$stub/node" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'node %s\n' "$*"; printf 'count=%s\n' "${GIT_CONFIG_COUNT-}"; } >> "$STUB_LOG"
+STUB
+chmod +x "$stub/git" "$stub/node"
+rv_out=$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 PATH="$stub:$PATH" STUB_LOG="$stub/log" GITHUB_TOKEN=tok123 GITHUB_SERVER_URL=https://github.com \
+  PR_BASE_REF=main REQUIRED=true CONFIG_PATH='' FAIL_CLOSED=false bash -c "$rv" 2>&1; echo "exit=$?")
+want_auth=$(printf 'x-access-token:tok123' | base64 -w0)
+assert_contains "$rv_out" "exit=0" "review step runs with the stubbed git and node"
+assert_contains "$rv_out" "::add-mask::$want_auth" "the derived header value is masked"
+assert_eq "git fetch --no-tags origin main
+count=1 key=http.https://github.com/.extraheader value=AUTHORIZATION: basic $want_auth
+node .forge-ci/scripts/cross-model-review.mjs --base origin/main
+count=" "$(cat "$stub/log")" "only the fetch gets the credential, via env, scoped to the server; node does not"
+assert_eq "" "$(grep -n 'tok123' "$stub/log" | grep -v 'value=' || true)" "the token never appears in a command line"
+rm -rf "$stub"
+# Nothing after the fetch needs a git credential: the script only runs local git.
+assert_eq "diff
+log
+show" "$(grep -oE "git\(\['[a-z-]+'" scripts/cross-model-review.mjs | sed -E "s/git\(\['//; s/'//" | sort -u)" "the review script runs only local git subcommands"
+
 # S-F14-2: the labeler allowlist is a string input, default empty (= label
 # honoured from anyone, as v1.3.3), reaching the script through env only.
 assert_eq "1" "$(grep -cE "^      override-allowlist: +\{ type: string, default: '' \}$" "$wf")" "override-allowlist is declared string, default empty"
