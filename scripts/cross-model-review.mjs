@@ -234,6 +234,20 @@ export function shouldRemoveOverride({ failClosed, event, labels }) {
   return Boolean(failClosed) && event === 'synchronize' && hasOverride(labels);
 }
 
+/** fail-closed: the head an honoured override was bound to, from the sticky comment body, or null. */
+export function recordedOverrideHead(body) {
+  return /<!-- review-override-head: (\S+) -->/.exec(String(body || ''))?.[1] || null;
+}
+
+/**
+ * fail-closed: the override covers only the head recorded when it was
+ * honoured. With none recorded, only a `labeled` run (the label was just
+ * applied, at this head) binds it.
+ */
+export function overrideBound({ recorded, head, event }) {
+  return recorded ? recorded === head : event === 'labeled';
+}
+
 /** fail-closed: the label counts only if an allowlisted login applied it; an empty allowlist honours none. */
 export function overrideHonoured({ failClosed, allowlist, labeler }) {
   if (!failClosed) return true;
@@ -458,12 +472,12 @@ const fence = (s) => '```\n' + String(s).replace(/```/g, '` ` `') + '\n```';
  * the least severe go first) and a note says how many were shown; the full
  * JSON is in the workflow log under the "cross-model review JSON" group.
  */
-export function renderComment({ reviewer, authors, findings, wouldDoDifferently, verdict, note }) {
+export function renderComment({ reviewer, authors, findings, wouldDoDifferently, verdict, note, overrideHead }) {
   const ordered = Array.isArray(findings)
     ? SEVERITIES.flatMap((sev) => findings.filter((f) => f.severity === sev))
     : null;
   const render = (shown) => {
-    const lines = [STICKY_MARKER, '## Cross-model review', ''];
+    const lines = [STICKY_MARKER, ...(overrideHead ? [`<!-- review-override-head: ${overrideHead} -->`] : []), '## Cross-model review', ''];
     const head = verdict.wouldFail && verdict.pass ? 'ADVISORY (would FAIL)' : verdict.pass ? 'PASS' : 'FAIL';
     lines.push(`**Verdict:** ${head}: ${verdict.reason}`);
     if (verdict.advisory) lines.push('', '_Advisory mode: this review does not block the merge._');
@@ -539,14 +553,18 @@ async function gh(pathname, { method = 'GET', body, timeoutMs }) {
   return text ? JSON.parse(text) : null;
 }
 
-async function upsertComment(repo, prNumber, body, timeoutMs) {
+async function listComments(repo, prNumber, timeoutMs) {
   const all = [];
   for (let page = 1; page <= 10; page += 1) {
     const batch = await gh(`/repos/${repo}/issues/${prNumber}/comments?per_page=100&page=${page}`, { timeoutMs });
     all.push(...batch);
     if (batch.length < 100) break;
   }
-  const existing = findStickyComment(all);
+  return all;
+}
+
+async function upsertComment(repo, prNumber, body, timeoutMs) {
+  const existing = findStickyComment(await listComments(repo, prNumber, timeoutMs));
   if (existing) {
     await gh(`/repos/${repo}/issues/comments/${existing.id}`, { method: 'PATCH', body: { body }, timeoutMs });
     return { action: 'updated', id: existing.id };
@@ -653,8 +671,10 @@ async function main() {
   const target = commentTarget(env);
   // fail-closed only (S-F14-2): one override covers one head, and only an
   // allowlisted login's label counts (empty allowlist: none). Otherwise the
-  // run goes on as if the label were absent; overrideNote says why.
+  // run goes on as if the label were absent; overrideNote says why. An
+  // honoured override records its head in the sticky comment (overrideHead).
   let overrideNote = '';
+  let overrideHead;
   if (args.failClosed && hasOverride(labels)) {
     const issue = `/repos/${target.repo}/issues/${target.prNumber}`;
     const allowlist = parseAllowlist(env.OVERRIDE_ALLOWLIST);
@@ -667,18 +687,32 @@ async function main() {
       labels = withoutOverride(labels);
       overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: override-allowlist is empty, so fail-closed honours no override.`;
     } else {
-      // shortcut: reads the first 1,000 events like the comment list; a PR with
-      // more could miss a newer labeler. Switch to the timeline API if one does.
+      // shortcut: reads the first 1,000 events (oldest first); a full page 10
+      // may hide a newer labeler, so the labeler is unknown and the override
+      // fails closed. Switch to the timeline API if a PR hits that.
       const events = [];
+      let full = false;
       for (let page = 1; page <= 10; page += 1) {
         const batch = await gh(`${issue}/events?per_page=100&page=${page}`, { timeoutMs: config.timeouts.githubMs });
         events.push(...batch);
         if (batch.length < 100) break;
+        full = page === 10;
       }
-      const labeler = lastLabeler(events);
-      if (!overrideHonoured({ failClosed: true, allowlist, labeler })) {
+      const labeler = full ? null : lastLabeler(events);
+      const head = git(['log', '-1', '--format=%H', 'HEAD']).trim();
+      if (full) {
+        labels = withoutOverride(labels);
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: the PR has more than 1,000 issue events, so who applied it cannot be read (fail-closed).`;
+      } else if (!overrideHonoured({ failClosed: true, allowlist, labeler })) {
         labels = withoutOverride(labels);
         overrideNote = `The \`${OVERRIDE_LABEL}\` label was applied by @${labeler || 'unknown'}, who is not in override-allowlist; it is ignored.`;
+      } else if (!overrideBound({ recorded: recordedOverrideHead(findStickyComment(await listComments(target.repo, target.prNumber, config.timeouts.githubMs))?.body), head, event })) {
+        labels = withoutOverride(labels);
+        // A non-head value: a later run for another label cannot revive it.
+        overrideHead = 'stale';
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: it was not applied at the current head ${head.slice(0, 7)} (fail-closed). Remove and re-apply it to override this head.`;
+      } else {
+        overrideHead = head;
       }
     }
   }
@@ -686,7 +720,7 @@ async function main() {
 
   const finish = async ({ reviewerUsed, findings, wouldDoDifferently, verdict, note: runNote }) => {
     const note = [overrideNote, runNote].filter(Boolean).join('\n\n');
-    const body = renderComment({ reviewer: reviewerUsed, authors, findings, wouldDoDifferently, verdict, note });
+    const body = renderComment({ reviewer: reviewerUsed, authors, findings, wouldDoDifferently, verdict, note, overrideHead });
     const result = await upsertComment(target.repo, target.prNumber, body, config.timeouts.githubMs);
     console.log(`sticky comment ${result.action} (id ${result.id})`);
     writeSummary(renderSummary({ verdict, authors, reviewerUsed, note }));

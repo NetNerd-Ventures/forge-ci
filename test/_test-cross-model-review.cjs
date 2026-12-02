@@ -79,6 +79,8 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     lastLabeler,
     shouldRemoveOverride,
     overrideHonoured,
+    recordedOverrideHead,
+    overrideBound,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -546,6 +548,29 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     for (const [failClosed, allowlist, labeler, want] of table) {
       eq(overrideHonoured({ failClosed, allowlist, labeler }), want, `honoured: failClosed=${failClosed} allowlist=${allowlist} labeler=${labeler}`);
     }
+
+    // Nit 2: the override is bound to the head it was honoured at.
+    const A = 'a'.repeat(40);
+    const B = 'b'.repeat(40);
+    const bodyAt = (sha) => renderComment({ reviewer: null, authors: [], findings: null, wouldDoDifferently: '', verdict: { pass: true, reason: 'r' }, note: '', overrideHead: sha });
+    eq(recordedOverrideHead(bodyAt(A)), A, 'binding: the head recorded in the comment parses back');
+    eq(recordedOverrideHead(bodyAt(undefined)), null, 'binding: no head recorded');
+    eq(recordedOverrideHead(null), null, 'binding: no sticky comment');
+    eq(bodyAt(undefined), renderComment({ reviewer: null, authors: [], findings: null, wouldDoDifferently: '', verdict: { pass: true, reason: 'r' }, note: '' }), 'binding: no head, comment unchanged (v1.3.3)');
+    const bound = [
+      // recorded, head, event, bound
+      [A, A, 'ready_for_review', true],
+      [A, B, 'ready_for_review', false],
+      [A, B, 'reopened', false],
+      [A, B, 'labeled', false],
+      ['stale', B, 'labeled', false],
+      [null, B, 'labeled', true],
+      [null, B, 'reopened', false],
+      [null, B, 'opened', false],
+    ];
+    for (const [recorded, head, event, want] of bound) {
+      eq(overrideBound({ recorded, head, event }), want, `bound: recorded=${recorded && recorded.slice(0, 5)} head=${head.slice(0, 5)} ${event}`);
+    }
   }
   {
     // End to end through main() with fetch stubbed (no network): records
@@ -559,6 +584,7 @@ globalThis.fetch = async (url, init = {}) => {
   let out = [];
   if (method === 'POST') out = { id: 1 };
   else if (method === 'GET' && url.includes('/events')) out = JSON.parse(process.env.STUB_EVENTS || '[]');
+  else if (method === 'GET' && url.includes('/comments')) out = JSON.parse(process.env.STUB_COMMENTS || '[]');
   return new Response(JSON.stringify(out), { status: 200 });
 };
 `);
@@ -577,18 +603,18 @@ globalThis.fetch = async (url, init = {}) => {
     g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.');
     g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'ai\n\nCo-Authored-By: Claude <noreply@anthropic.com>');
     let n = 0;
-    const run = ({ event, extra = [], allowlist = '', events = [], base = 'HEAD~2' }) => {
+    const run = ({ event, extra = [], allowlist = '', events = [], comments = [], base = 'HEAD~2' }) => {
       const log = path.join(dir, `log-${n++}.jsonl`);
       fs.writeFileSync(log, '');
       const env = {
         ...process.env, REPO_ROOT: consumer, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '5', EVENT_NAME: event, ACTOR: 'pusher',
         PR_LABELS: '["review-override"]', GITHUB_TOKEN: 'stub', OVERRIDE_ALLOWLIST: allowlist,
-        STUB_LOG: log, STUB_EVENTS: JSON.stringify(events),
+        STUB_LOG: log, STUB_EVENTS: JSON.stringify(events), STUB_COMMENTS: JSON.stringify(comments),
       };
       for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GITHUB_STEP_SUMMARY']) delete env[k];
       const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, SCRIPT, '--base', base, ...extra], { cwd: os.tmpdir(), env, encoding: 'utf8' });
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
-      const posted = calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body).body).join('\n');
+      const posted = calls.filter((c) => c.method === 'POST' || c.method === 'PATCH').map((c) => JSON.parse(c.body).body).join('\n');
       return { ...r, calls, posted };
     };
     const del = (calls) => calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
@@ -612,7 +638,7 @@ globalThis.fetch = async (url, init = {}) => {
     const noList = humanRun({ events: labeledBy('mallory') });
     eq(noList.status === 1 && evGets(noList.calls).length === 0, true, 'fail-closed, empty allowlist: the label is ignored (no override), events not read, unknown author fails');
     eq(noList.posted.includes('override-allowlist is empty') && noList.posted.includes('author vendor unknown'), true, 'fail-closed, empty allowlist: the comment explains the empty allowlist');
-    const ok = humanRun({ allowlist: 'andybass', events: labeledBy('AndyBass') });
+    const ok = humanRun({ event: 'labeled', allowlist: 'andybass', events: labeledBy('AndyBass') });
     eq(ok.status === 0 && evGets(ok.calls).length === 1, true, 'allowlist: label applied by an allowlisted login passes');
     const bad = humanRun({ allowlist: 'andybass', events: labeledBy('mallory') });
     eq(bad.status, 1, 'allowlist: label applied by someone else is ignored, unknown author fails');
@@ -624,6 +650,39 @@ globalThis.fetch = async (url, init = {}) => {
     eq(offLabeled.status === 0 && evGets(offLabeled.calls).length === 0, true, 'flag off, labeled by anyone: the label is honoured, events not read (v1.3.3)');
     const onLabeled = humanRun({ event: 'labeled', events: labeledBy('AndyBass') });
     eq(onLabeled.status === 1 && evGets(onLabeled.calls).length === 0, true, 'fail-closed, empty allowlist, labeled event: no override, unknown author fails');
+
+    // Nit 1: the events lookup stops at 10 pages; a full page 10 means the
+    // newest labeler may be missing, so the labeler is unknown (fail closed).
+    const hundred = Array.from({ length: 100 }, () => labeledBy('AndyBass')[0]);
+    const capped = humanRun({ event: 'labeled', allowlist: 'andybass', events: hundred });
+    eq(capped.status === 1 && evGets(capped.calls).length === 10, true, 'event cap: a full page 10 means no override, unknown author fails');
+    eq(capped.posted.includes('more than 1,000'), true, 'event cap: the comment says the labeler could not be read');
+    const under = humanRun({ event: 'labeled', allowlist: 'andybass', events: hundred.slice(1) });
+    eq(under.status === 0 && evGets(under.calls).length === 1, true, 'event cap: a short page is read in full, override honoured');
+
+    // Nit 2: the override is bound to the head it was honoured at.
+    g('checkout', '-q', 'human');
+    const headSha = g('rev-parse', 'HEAD').stdout.toString().trim();
+    g('checkout', '-q', 'main');
+    const sticky = (sha) => [{ id: 9, user: { login: STICKY_AUTHOR }, body: `${STICKY_MARKER}\n<!-- review-override-head: ${sha} -->\nold` }];
+    const headLine = `<!-- review-override-head: ${headSha} -->`;
+    // (b) labeled at the current head, allowlisted: honoured, head recorded.
+    eq(ok.posted.includes(headLine), true, 'binding: a labeled run records the head it honoured the override at');
+    // (a) applied at head A, new head arrives while the review did not run.
+    for (const event of ['ready_for_review', 'reopened']) {
+      const stale = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky('a'.repeat(40)) });
+      eq(stale.status === 1 && del(stale.calls).length === 0, true, `binding, ${event}: an override recorded at another head is not honoured, unknown author fails`);
+      eq(stale.posted.includes('not applied at the current head') && !stale.posted.includes(headLine), true, `binding, ${event}: the comment says why and records no head`);
+      const same = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky(headSha) });
+      eq(same.status === 0 && same.posted.includes(headLine), true, `binding, ${event}: recorded at this head, honoured and re-recorded`);
+      const none = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass') });
+      eq(none.status, 1, `binding, ${event}: nothing recorded and not a labeled run, not honoured`);
+    }
+    const staleLabeled = humanRun({ event: 'labeled', allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky('a'.repeat(40)) });
+    eq(staleLabeled.status, 1, 'binding: a labeled run (any label) does not revive an override recorded at another head');
+    // (c) flag off: honoured, no head recorded, comments not read first.
+    const offBound = humanRun({ event: 'labeled', extra: [], allowlist: 'andybass', events: labeledBy('mallory'), comments: sticky('a'.repeat(40)) });
+    eq(offBound.status === 0 && !offBound.posted.includes('review-override-head'), true, 'flag off: the label is honoured whatever head is recorded, none recorded (v1.3.3)');
   }
 
   if (fail.length) {
