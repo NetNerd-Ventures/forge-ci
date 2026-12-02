@@ -536,8 +536,8 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
       // failClosed, allowlist, labeler, honoured
       [false, [], 'mallory', true],
       [false, ['andybass'], 'mallory', true],
-      [true, [], 'mallory', true],
-      [true, [], null, true],
+      [true, [], 'mallory', false],
+      [true, [], null, false],
       [true, ['andybass'], 'andybass', true],
       [true, ['andybass'], 'AndyBass', true],
       [true, ['andybass'], 'mallory', false],
@@ -610,7 +610,8 @@ globalThis.fetch = async (url, init = {}) => {
       try { return run({ base: 'HEAD~1', event: 'opened', extra: ['--fail-closed'], ...o }); } finally { g('checkout', '-q', 'main'); }
     };
     const noList = humanRun({ events: labeledBy('mallory') });
-    eq(noList.status === 0 && evGets(noList.calls).length === 0, true, 'fail-closed, empty allowlist: the label is honoured from anyone, events not read (as before)');
+    eq(noList.status === 1 && evGets(noList.calls).length === 0, true, 'fail-closed, empty allowlist: the label is ignored (no override), events not read, unknown author fails');
+    eq(noList.posted.includes('override-allowlist is empty') && noList.posted.includes('author vendor unknown'), true, 'fail-closed, empty allowlist: the comment explains the empty allowlist');
     const ok = humanRun({ allowlist: 'andybass', events: labeledBy('AndyBass') });
     eq(ok.status === 0 && evGets(ok.calls).length === 1, true, 'allowlist: label applied by an allowlisted login passes');
     const bad = humanRun({ allowlist: 'andybass', events: labeledBy('mallory') });
@@ -618,6 +619,11 @@ globalThis.fetch = async (url, init = {}) => {
     eq(bad.posted.includes('applied by @mallory') && bad.posted.includes('author vendor unknown'), true, 'allowlist: the comment says who applied the ignored label');
     const offList = humanRun({ extra: [], allowlist: 'andybass', events: labeledBy('mallory') });
     eq(evGets(offList.calls).length, 0, 'flag off: the allowlist is not consulted (v1.3.3)');
+    // labeled event: an honoured label skips the model call and passes.
+    const offLabeled = humanRun({ event: 'labeled', extra: [], allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(offLabeled.status === 0 && evGets(offLabeled.calls).length === 0, true, 'flag off, labeled by anyone: the label is honoured, events not read (v1.3.3)');
+    const onLabeled = humanRun({ event: 'labeled', events: labeledBy('AndyBass') });
+    eq(onLabeled.status === 1 && evGets(onLabeled.calls).length === 0, true, 'fail-closed, empty allowlist, labeled event: no override, unknown author fails');
   }
 
   if (fail.length) {

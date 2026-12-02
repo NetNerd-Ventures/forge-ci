@@ -18,7 +18,7 @@
  *
  * Verdict: any critical/high finding fails the check unless the PR carries
  * the `review-override` label (with --fail-closed: removed on each push, and
- * honoured only from OVERRIDE_ALLOWLIST logins when that is set). A review
+ * honoured only from OVERRIDE_ALLOWLIST logins; empty = no override). A review
  * that could not run (every eligible vendor failed, the diff is over the
  * cap, the comment could not be written) exits 1. A missing review never reads as a clean one.
  *
@@ -234,9 +234,9 @@ export function shouldRemoveOverride({ failClosed, event, labels }) {
   return Boolean(failClosed) && event === 'synchronize' && hasOverride(labels);
 }
 
-/** fail-closed with a non-empty allowlist: the label counts only if an allowlisted login applied it. */
+/** fail-closed: the label counts only if an allowlisted login applied it; an empty allowlist honours none. */
 export function overrideHonoured({ failClosed, allowlist, labeler }) {
-  if (!failClosed || !allowlist.length) return true;
+  if (!failClosed) return true;
   return Boolean(labeler) && allowlist.includes(labeler.toLowerCase());
 }
 
@@ -651,9 +651,9 @@ async function main() {
   }
 
   const target = commentTarget(env);
-  // fail-closed only (S-F14-2): one override covers one head, and with an
-  // allowlist only an allowlisted login's label counts. Otherwise the run
-  // goes on as if the label were absent; overrideNote says why.
+  // fail-closed only (S-F14-2): one override covers one head, and only an
+  // allowlisted login's label counts (empty allowlist: none). Otherwise the
+  // run goes on as if the label were absent; overrideNote says why.
   let overrideNote = '';
   if (args.failClosed && hasOverride(labels)) {
     const issue = `/repos/${target.repo}/issues/${target.prNumber}`;
@@ -663,7 +663,10 @@ async function main() {
       await gh(`${issue}/labels/${encodeURIComponent(labels.find(isOverride))}`, { method: 'DELETE', timeoutMs: config.timeouts.githubMs });
       labels = withoutOverride(labels);
       overrideNote = `The \`${OVERRIDE_LABEL}\` label was removed: it covered the previous head only (fail-closed). Re-apply it to override this head.`;
-    } else if (allowlist.length) {
+    } else if (!allowlist.length) {
+      labels = withoutOverride(labels);
+      overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: override-allowlist is empty, so fail-closed honours no override.`;
+    } else {
       // shortcut: reads the first 1,000 events like the comment list; a PR with
       // more could miss a newer labeler. Switch to the timeline API if one does.
       const events = [];
