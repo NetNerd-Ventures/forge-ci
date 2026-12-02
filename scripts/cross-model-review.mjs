@@ -18,9 +18,9 @@
  *
  * Verdict: any critical/high finding fails the check unless the PR carries
  * the `review-override` label (with --fail-closed: removed on each push, and
- * honoured only from OVERRIDE_ALLOWLIST logins when that is set). A review that could not run (every eligible
- * vendor failed, the diff is over the cap, the comment could not be written)
- * exits 1. A missing review never reads as a clean one.
+ * honoured only from OVERRIDE_ALLOWLIST logins when that is set). A review
+ * that could not run (every eligible vendor failed, the diff is over the
+ * cap, the comment could not be written) exits 1. A missing review never reads as a clean one.
  *
  * Node 22, no dependencies: global fetch for the three vendor APIs and the
  * GitHub REST API. Inputs arrive through env (never interpolated into a
@@ -664,6 +664,8 @@ async function main() {
       labels = withoutOverride(labels);
       overrideNote = `The \`${OVERRIDE_LABEL}\` label was removed: it covered the previous head only (fail-closed). Re-apply it to override this head.`;
     } else if (allowlist.length) {
+      // shortcut: reads the first 1,000 events like the comment list; a PR with
+      // more could miss a newer labeler. Switch to the timeline API if one does.
       const events = [];
       for (let page = 1; page <= 10; page += 1) {
         const batch = await gh(`${issue}/events?per_page=100&page=${page}`, { timeoutMs: config.timeouts.githubMs });
