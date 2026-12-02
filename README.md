@@ -223,11 +223,13 @@ With `fail-closed: true`:
   to override again. (A label change made with `GITHUB_TOKEN` starts no new
   workflow run.)
 - **`override-allowlist`** (comma-separated GitHub logins, default empty).
-  When set, the label counts only if the most recent `labeled` event for it
+  The label counts only if the most recent `labeled` event for it
   (issue events API, readable with `pull-requests` scope) was by an
   allowlisted login. Otherwise the run goes on as if the label were absent,
-  and the sticky comment names who applied it. Empty = the label counts
-  whoever applied it, as before. Limit: the allowlist checks a GitHub login,
+  and the sticky comment names who applied it. Empty = no override is
+  honoured at all (the events API is not read; the comment says the
+  allowlist is empty). With the flag off the allowlist is not consulted and
+  the label counts whoever applied it, as v1.3.3. Limit: the allowlist checks a GitHub login,
   not a person. Where agents act through the owner's own account (every
   agent action in our repos is made as `andybass`), an allowlist of that
   login cannot tell an agent's label from the owner's. Whether that gap is
@@ -258,8 +260,9 @@ restricted to the repo owner.
    `test/fixtures/consumer-fail-closed/`) once the `v1` you pin declares
    it. A caller that passes an input the callee does not declare fails.
 2. Set `override-allowlist` (for example `override-allowlist: andybass`)
-   before the check is required, so the override is not open to anyone who
-   can label a PR.
+   before the check is required. With `fail-closed: true` an empty
+   allowlist disables the override entirely: the label is ignored, whoever
+   applies it.
 3. Set `required: true`.
 4. Add `<caller job id> / cross-model review` (for example
    `review / cross-model review`) to the branch ruleset's required checks.
