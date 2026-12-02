@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-02 (CMD-016 round 2: stale gpt-6-astra line corrected)
+**Last pruned:** 2026-12-02 (CMD-016 round 3: S-F14-3 now fail-closed only)
 
 ## Current state
 
@@ -21,7 +21,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   (unknown author fails, draft renamed, merge queue fails; sticky comment must be by
   `github-actions[bot]`). Round 2 (Security S-F14-1..4): unsupported events fail, a push
   removes `review-override`, new `override-allowlist` input, `config-path` read from base,
-  PR checkout `persist-credentials: false`. Draft PR #14; CHANGELOG `1.3.4` proposed, not
+  PR checkout `persist-credentials: false`. Round 3 (Router option b): that checkout and the
+  scoped base fetch apply only under `fail-closed`; flag off = v1.3.3 checkout and plain
+  fetch. Sticky-author check stays always on. Draft PR #14; CHANGELOG `1.3.4` proposed, not
   released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
   Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
   words naming forge-ci to merge, tag `v1.3.4` and move `v1`. Overlaps draft #7 (script + test).

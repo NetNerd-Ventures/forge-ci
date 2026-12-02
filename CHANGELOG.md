@@ -2,14 +2,14 @@
 
 ## 1.3.4 — proposed, not released
 
-Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base, no persisted checkout credential), none of which changes a pass or fail.
+Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
 
 - `cross-model-review.yml`: new input `fail-closed` (boolean, default `false`). When true, a draft PR run is named `cross-model review (draft, not reviewed)`, so the required `review / cross-model review` is never reported by a draft. A `merge_group` run fails instead of passing. The script gets `--fail-closed`.
 - `scripts/cross-model-review.mjs --fail-closed`: a change with no AI vendor from config `authors` in its commits (`author vendor unknown`) fails without a model call. `review-override` still passes it.
 - `scripts/cross-model-review.mjs` (always on): a runtime assertion before every vendor call that the vendor is not a detected author; `findStickyComment` accepts only a `github-actions[bot]` comment, so a marker comment posted by anyone else is ignored and a fresh one is created.
 - `cross-model-review.yml --fail-closed` (round 2, Security S-F14-1/2): a trigger other than `pull_request` or `merge_group` fails in a first `Unsupported event` step. A `synchronize` run removes the `review-override` label, so one override covers one head. New input `override-allowlist` (string, default `''`): when set, the label counts only if the issue events API shows an allowlisted login applied it last; otherwise it is ignored and the comment says who applied it. Empty allowlist = label honoured from anyone, as v1.3.3. The allowlist cannot tell an agent from Andy while agents act as the `andybass` account; that stays Andy's decision. Callers must set the allowlist before making the check required.
 - Always on (S-F14-4): `config-path` is read from the base branch (`git show origin/<base>:<path>`), not the PR head; missing on base = the forge-ci default config. No caller sets `config-path` today, so nothing changes for them.
-- Always on (S-F14-3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. Not exercised by a live run before release.
+- `fail-closed` only (S-F14-3, round 3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. With the flag off, the PR-head checkout and the fetch are exactly v1.3.3 (complementary checkout steps; plain `git fetch`). Not exercised by a live run before release.
 - New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
 - Release (only with Andy's go): merge, create the immutable `v1.3.4` tag on the merge commit, then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.3.3`, which stays at `048733a`.
 

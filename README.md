@@ -237,10 +237,13 @@ Always on, whatever the flag: before every vendor call the script asserts
 that the vendor is not a detected author, and the sticky comment is the
 first marker comment by `github-actions[bot]`. A marker comment by anyone
 else is ignored, and the script posts its own. `config-path` is read from
-the base branch (above). The PR-head checkout uses
-`persist-credentials: false`; the one `git fetch` of the base ref gets the
-token as an `http.<server>/.extraheader` through `GIT_CONFIG_*` env for that
-command only.
+the base branch (above).
+
+Fail-closed only: the PR-head checkout uses `persist-credentials: false`,
+and the one `git fetch` of the base ref gets the token as an
+`http.<server>/.extraheader` through `GIT_CONFIG_*` env for that command
+only, masked. With the flag off, checkout and fetch are exactly v1.3.3
+(token persisted by the checkout, plain `git fetch`).
 
 Limit: authorship comes from commit metadata, which the PR author
 controls. A trailer that names the wrong vendor (for example a forged

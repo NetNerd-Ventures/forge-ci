@@ -28,7 +28,10 @@ name: cross-model-review
 # Also under fail-closed: any other trigger fails; a push removes the
 # review-override label (one override covers one head); and with
 # `override-allowlist` set, the label counts only if an allowlisted login
-# applied it (issue events API, read with the job's pull-requests scope).
+# applied it (issue events API, read with the job's pull-requests scope);
+# the PR-head checkout does not persist GITHUB_TOKEN and the base fetch gets
+# it via GIT_CONFIG_* env for that one command. Off, checkout and fetch are
+# exactly v1.3.3.
 
 on:
   workflow_call:
@@ -93,8 +96,21 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: echo "draft PR, reviewed when marked ready for review"
 
+      # PR-head checkout, twice with complementary ifs: fail-closed off is the
+      # v1.3.3 step unchanged; fail-closed on does not persist the token.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && !inputs.fail-closed
+        with:
+          # The head commit, not the synthetic merge commit the event checks
+          # out by default: authorship is read from the branch's own commits,
+          # and a merge commit authored by GitHub would count as a human.
+          # A SHA cannot carry an injection. Full history because authorship
+          # comes from every commit since the base branch and the diff is
+          # three-dot.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && inputs.fail-closed
         with:
           # The head commit, not the synthetic merge commit the event checks
           # out by default: authorship is read from the branch's own commits,
@@ -163,12 +179,17 @@ jobs:
           OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}
         run: |
           set -euo pipefail
-          # Same header actions/checkout uses, via env (not argv, not
-          # .git/config), for this fetch only; private repos need it.
-          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+          if [ "$FAIL_CLOSED" = "true" ]; then
+            # Same header actions/checkout uses, via env (not argv, not
+            # .git/config), for this fetch only; private repos need it.
+            auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+              git fetch --no-tags origin "$PR_BASE_REF"
+          else
+            # v1.3.3: the checkout persisted GITHUB_TOKEN, so a plain fetch.
             git fetch --no-tags origin "$PR_BASE_REF"
+          fi
           args=(--base "origin/$PR_BASE_REF")
           [ "$REQUIRED" = "true" ] || args+=(--advisory)
           [ -z "$CONFIG_PATH" ] || args+=(--config "$CONFIG_PATH")
