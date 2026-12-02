@@ -5,20 +5,25 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-02 (#12 closed, `v1` = v1.3.3; CMD-016 fail-closed PR opened)
+**Last pruned:** 2026-12-02 (CMD-016 round 2: stale gpt-6-astra line corrected)
 
 ## Current state
 
 - `main` at `048733a` (#12). `v1` = `v1.3.3` = `048733a` (checked 2026-12-02).
-- Cross-model review's OpenAI reviewer fails on consumers: HTTP 403 `does not have access to
-  model gpt-6-astra` (Foundry run 40537879681, 2026-10-27). xAI also 403s (credits/spend
-  limit), so Claude-authored PRs have no working reviewer.
+- Cross-model review models (config at `v1`): `claude-opus-5`, `gpt-6.1-sol`, `grok-4.6`.
+  v1.3.3 replaced `gpt-6-astra` (403 on Foundry run 40537879681); consumer access to
+  `gpt-6.1-sol` is not yet confirmed by a live run. xAI last 403'd on credits/spend limit,
+  so a Claude-authored PR may still have no working reviewer.
 
 ## In flight
 
 - `task/CMD-016-fail-closed-review`: opt-in `fail-closed` input for cross-model review
   (unknown author fails, draft renamed, merge queue fails; sticky comment must be by
-  `github-actions[bot]`). Draft PR; CHANGELOG `1.3.4` proposed, not released. Next: Andy's
+  `github-actions[bot]`). Round 2 (Security S-F14-1..4): unsupported events fail, a push
+  removes `review-override`, new `override-allowlist` input, `config-path` read from base,
+  PR checkout `persist-credentials: false`. Draft PR #14; CHANGELOG `1.3.4` proposed, not
+  released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
+  Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
   words naming forge-ci to merge, tag `v1.3.4` and move `v1`. Overlaps draft #7 (script + test).
 - [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
   Ponytail and Forge plugin settings (draft).

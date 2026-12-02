@@ -168,6 +168,15 @@ comment from a vendor that did not write the change.
 | `required` | boolean | `true` | no |
 | `config-path` | string | `''` | no |
 | `fail-closed` | boolean | `false` | no |
+| `override-allowlist` | string | `''` | no |
+
+`config-path` is a repo-relative path to a config that replaces
+`scripts/cross-model-review.config.json`. It is read from the **base
+branch** (`git show origin/<base>:<config-path>`), like `CLAUDE.md`, so a
+PR cannot change the authors, models or caps it is reviewed with. If the
+path does not exist on the base branch, the forge-ci default config is
+used (the PR head's copy never is); a config that exists but is invalid
+fails the run.
 
 | Secret | Required |
 | --- | --- |
@@ -205,11 +214,33 @@ With `fail-closed: true`:
   fails with `merge queue is not supported with fail-closed`, because the
   PR-level review cannot be verified there. Drop `merge_group` from the
   caller, or leave fail-closed off.
+- **Other triggers fail.** Any event other than `pull_request` or
+  `merge_group` (for example `push` or `workflow_dispatch`) fails in the
+  first step, instead of skipping every step and passing.
+- **An override covers one head.** On a `synchronize` run (a new push) the
+  script removes the `review-override` label with the job's
+  `pull-requests: write` token and reviews the new head. Re-apply the label
+  to override again. (A label change made with `GITHUB_TOKEN` starts no new
+  workflow run.)
+- **`override-allowlist`** (comma-separated GitHub logins, default empty).
+  When set, the label counts only if the most recent `labeled` event for it
+  (issue events API, readable with `pull-requests` scope) was by an
+  allowlisted login. Otherwise the run goes on as if the label were absent,
+  and the sticky comment names who applied it. Empty = the label counts
+  whoever applied it, as before. Limit: the allowlist checks a GitHub login,
+  not a person. Where agents act through the owner's own account (every
+  agent action in our repos is made as `andybass`), an allowlist of that
+  login cannot tell an agent's label from the owner's. Whether that gap is
+  acceptable, or needs a second identity, is Andy's decision.
 
 Always on, whatever the flag: before every vendor call the script asserts
 that the vendor is not a detected author, and the sticky comment is the
 first marker comment by `github-actions[bot]`. A marker comment by anyone
-else is ignored, and the script posts its own.
+else is ignored, and the script posts its own. `config-path` is read from
+the base branch (above). The PR-head checkout uses
+`persist-credentials: false`; the one `git fetch` of the base ref gets the
+token as an `http.<server>/.extraheader` through `GIT_CONFIG_*` env for that
+command only.
 
 Limit: authorship comes from commit metadata, which the PR author
 controls. A trailer that names the wrong vendor (for example a forged
@@ -223,8 +254,11 @@ restricted to the repo owner.
 1. Set `fail-closed: true` in the caller (see
    `test/fixtures/consumer-fail-closed/`) once the `v1` you pin declares
    it. A caller that passes an input the callee does not declare fails.
-2. Set `required: true`.
-3. Add `<caller job id> / cross-model review` (for example
+2. Set `override-allowlist` (for example `override-allowlist: andybass`)
+   before the check is required, so the override is not open to anyone who
+   can label a PR.
+3. Set `required: true`.
+4. Add `<caller job id> / cross-model review` (for example
    `review / cross-model review`) to the branch ruleset's required checks.
 
 ### `migrate.yml`
