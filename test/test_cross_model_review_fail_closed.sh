@@ -28,9 +28,11 @@ assert_contains "$mq" "merge queue is not supported with fail-closed" "the merge
 assert_eq "0" "$(FAIL_CLOSED=false bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue passes with fail-closed false (v1.3.3 behaviour)"
 assert_eq "0" "$(FAIL_CLOSED='' bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue passes with fail-closed unset"
 assert_eq "1" "$(FAIL_CLOSED=true bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue fails with fail-closed true"
+# shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_eq "2" "$(grep -c 'FAIL_CLOSED: ${{ inputs.fail-closed }}' "$wf")" "fail-closed reaches the merge-queue and review steps through env"
 
 rv=$(step_run "Review the diff against the base branch")
+# shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_contains "$rv" '[ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)' "the script gets --fail-closed only when the input is true"
 
 # Acceptance 4: the fail-closed forms are a distinct name and a failure,
