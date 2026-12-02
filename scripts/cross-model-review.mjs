@@ -11,6 +11,10 @@
  *   mixed or human-only -> xAI reviews; for mixed there is nobody to stand in
  * Authorship comes from commit author emails and Co-Authored-By trailers on
  * the commits since the base ref, matched against the domains in the config.
+ * With --fail-closed, a change where no config vendor is detected is
+ * "author vendor unknown" and fails without a model call instead of being
+ * reviewed as human-only. Commit metadata can be forged; a trailer naming
+ * the wrong vendor is not detectable here.
  *
  * Verdict: any critical/high finding fails the check unless the PR carries
  * the `review-override` label. A review that could not run (every eligible
@@ -37,6 +41,10 @@ const ROOT = process.env.REPO_ROOT || process.cwd();
 
 export const STICKY_MARKER = '<!-- cross-model-review -->';
 export const OVERRIDE_LABEL = 'review-override';
+// The identity the workflow's GITHUB_TOKEN posts as; only its comment is ours.
+export const STICKY_AUTHOR = 'github-actions[bot]';
+export const UNKNOWN_AUTHOR = 'author vendor unknown';
+export const UNKNOWN_AUTHOR_FIX = 'Fix: add a `Co-Authored-By` trailer naming the AI that wrote the change (for example `Co-Authored-By: Claude <noreply@anthropic.com>`) and push, or, for a change no AI wrote, a maintainer adds the `review-override` label.';
 export const DIFF_TOO_LARGE = 'PR too large for review, split it or add review-override';
 export const VENDORS = ['anthropic', 'openai', 'xai'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
@@ -140,6 +148,26 @@ export function chooseReviewer(aiVendors, config) {
   const order = [primary, ...fallback].filter((v) => !aiVendors.includes(v));
   if (order[0] !== primary) throw new Error(`reviewer ${primary} is an author of the change; this is a bug in the selection rule`);
   return { primary, order };
+}
+
+/** Last guard before any vendor call: the reviewer is never a detected author. */
+export function assertReviewerNotAuthor(vendor, aiVendors) {
+  if (aiVendors.includes(vendor)) throw new Error(`reviewer ${vendor} is a detected author of the change; refusing to call it`);
+}
+
+/**
+ * --fail-closed only. Returns null when the review should run (flag off, or
+ * an AI vendor was detected), otherwise the verdict for an unknown author:
+ * FAIL with no model call, or the override pass when the label is present.
+ */
+export function authorshipVerdict({ ai, config, failClosed, labels, event, actor, advisory = false }) {
+  if (!failClosed || ai.length) return null;
+  if (hasOverride(labels)) return evaluateVerdict({ findings: null, labels, event, actor, advisory });
+  const domains = Object.values(config.authors).flat().join(', ');
+  return {
+    pass: advisory, blocking: 0, overridden: false, skipModel: true, wouldFail: true, advisory,
+    reason: `${UNKNOWN_AUTHOR}: no commit since the base has an author email or Co-Authored-By trailer on ${domains}`,
+  };
 }
 
 // ── diff cap ──────────────────────────────────────────────────────────────
@@ -346,9 +374,11 @@ async function callVendor(vendor, config, prompt) {
   return { model, review: parseReview(vendor, extractText(vendor, data)) };
 }
 
-async function review(order, config, prompt) {
+export async function review(order, config, prompt, aiVendors) {
   const errors = [];
   for (const vendor of order) {
+    // Outside the try: a selection bug must abort, not fall back.
+    assertReviewerNotAuthor(vendor, aiVendors);
     try {
       const { model, review: r } = await callVendor(vendor, config, prompt);
       return { vendor, model, review: r, errors };
@@ -364,7 +394,7 @@ async function review(order, config, prompt) {
 
 export function findStickyComment(comments) {
   for (const c of comments || []) {
-    if (typeof c?.body === 'string' && c.body.includes(STICKY_MARKER)) return c;
+    if (c?.user?.login === STICKY_AUTHOR && typeof c.body === 'string' && c.body.includes(STICKY_MARKER)) return c;
   }
   return null;
 }
@@ -383,7 +413,8 @@ export function renderComment({ reviewer, authors, findings, wouldDoDifferently,
     : null;
   const render = (shown) => {
     const lines = [STICKY_MARKER, '## Cross-model review', ''];
-    lines.push(`**Verdict:** ${verdict.pass ? 'PASS' : 'FAIL'}: ${verdict.reason}`);
+    const head = verdict.wouldFail && verdict.pass ? 'ADVISORY (would FAIL)' : verdict.pass ? 'PASS' : 'FAIL';
+    lines.push(`**Verdict:** ${head}: ${verdict.reason}`);
     if (verdict.advisory) lines.push('', '_Advisory mode: this review does not block the merge._');
     const authorText = authors == null ? 'unknown (the run failed first)' : authors.length ? authors.join(', ') : 'none (no commits)';
     lines.push(`**Author vendors:** ${authorText}`);
@@ -488,7 +519,7 @@ function writeSummary(text) {
  */
 export function renderSummary({ verdict, authors, reviewerUsed, note }) {
   const label = verdict.advisory
-    ? `ADVISORY (would ${verdict.blocking > 0 ? 'FAIL' : 'PASS'}): ${verdict.reason}`
+    ? `ADVISORY (would ${verdict.blocking > 0 || verdict.wouldFail ? 'FAIL' : 'PASS'}): ${verdict.reason}`
     : `${verdict.pass ? 'PASS' : 'FAIL'}: ${verdict.reason}`;
   const advisoryNote = verdict.advisory ? '\n\n_Advisory mode: this review does not block the merge._' : '';
   return `## Cross-model review\n\n${label}${advisoryNote}\n\nAuthors: ${authors.join(', ') || 'none'}. Reviewer: ${reviewerUsed ? `${reviewerUsed.vendor} (${reviewerUsed.model})` : 'none'}.${note ? `\n\n${note}` : ''}`;
@@ -501,10 +532,11 @@ function git(args) {
 }
 
 export function parseArgs(argv) {
-  const out = { dryRun: false, base: 'origin/staging', advisory: false, config: null };
+  const out = { dryRun: false, base: 'origin/staging', advisory: false, config: null, failClosed: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--dry-run') out.dryRun = true;
     else if (argv[i] === '--advisory') out.advisory = true;
+    else if (argv[i] === '--fail-closed') out.failClosed = true;
     else if (argv[i] === '--base') out.base = argv[++i];
     else if (argv[i] === '--config') {
       out.config = argv[++i];
@@ -545,6 +577,7 @@ async function main() {
   // rewrite the standard it is graded against.
   const rules = git(['show', `${args.base}:CLAUDE.md`]);
   const prompt = buildPrompt({ rules, title: env.PR_TITLE || '(no title)', body: env.PR_BODY || '', diff });
+  const gate = authorshipVerdict({ ai, config, failClosed: args.failClosed, labels, event, actor, advisory: args.advisory });
 
   if (args.dryRun) {
     console.log(`base:            ${args.base}`);
@@ -555,6 +588,7 @@ async function main() {
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
     console.log(`prompt length:   system ${prompt.system.length} chars, user ${prompt.user.length} chars`);
     console.log(`labels:          ${labels.join(', ') || '(none)'}`);
+    if (args.failClosed) console.log(`fail-closed:     ${gate ? gate.reason : 'AI author detected, review runs'}`);
     console.log('dry run: no network calls made');
     return 0;
   }
@@ -575,6 +609,13 @@ async function main() {
     return finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict, note: 'Model call skipped: the override label was added.' });
   }
 
+  if (gate) {
+    const note = gate.overridden ? 'No AI vendor detected in the commits; no model call. Passing only because of the override label.' : UNKNOWN_AUTHOR_FIX;
+    const code = await finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict: gate, note });
+    if (!gate.overridden) console.error(gate.reason);
+    return code;
+  }
+
   if (!size.ok) {
     if (hasOverride(labels)) {
       const verdict = evaluateVerdict({ findings: null, labels, event, actor, advisory: args.advisory });
@@ -587,7 +628,7 @@ async function main() {
   }
 
   console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes`);
-  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt);
+  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, ai);
   // The full review always lands in the log; the comment may be truncated.
   console.log('::group::cross-model review JSON');
   console.log(JSON.stringify({ vendor, model, ...r }, null, 2));

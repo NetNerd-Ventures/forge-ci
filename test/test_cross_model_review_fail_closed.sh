@@ -1,0 +1,47 @@
+# shellcheck shell=bash
+# CMD-016: the opt-in `fail-closed` input. Off (the default) must leave the
+# job exactly as v1.3.3; on, a draft never reports the real check name and a
+# merge-queue run fails instead of passing unreviewed.
+
+wf=.github/workflows/cross-model-review.yml
+wf_text=$(cat "$wf")
+
+assert_eq "1" "$(grep -cE '^      fail-closed: +\{ type: boolean, default: false \}$' "$wf")" "fail-closed is declared boolean, default false"
+
+job_name=$(grep -E '^    name: ' "$wf")
+assert_contains "$job_name" "inputs.fail-closed && github.event_name == 'pull_request' && github.event.pull_request.draft" "the draft name is conditioned on fail-closed, the event and draft"
+assert_contains "$job_name" "'cross-model review (draft, not reviewed)'" "the draft form of the job name"
+assert_contains "$job_name" "|| 'cross-model review' }}" "every other run keeps the real name"
+
+# Prints the body of the `run: |` block of the step called $1.
+step_run() {
+  awk -v step="$1" '
+    $0 ~ "^ +- name: " step "$" { hit=1; next }
+    hit && !inrun && /^ +- / { exit }
+    hit && match($0, /^ *run: \|/) { inrun=1; ind=RLENGTH - 6; next }
+    inrun && $0 !~ /^[[:space:]]*$/ { match($0, /^ */); if (RLENGTH <= ind) exit; print }
+  ' "$wf"
+}
+
+mq=$(step_run "Merge queue")
+assert_contains "$mq" "merge queue is not supported with fail-closed" "the merge-queue step names the reason"
+assert_eq "0" "$(FAIL_CLOSED=false bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue passes with fail-closed false (v1.3.3 behaviour)"
+assert_eq "0" "$(FAIL_CLOSED='' bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue passes with fail-closed unset"
+assert_eq "1" "$(FAIL_CLOSED=true bash -c "$mq" >/dev/null 2>&1; echo $?)" "merge queue fails with fail-closed true"
+assert_eq "2" "$(grep -c 'FAIL_CLOSED: ${{ inputs.fail-closed }}' "$wf")" "fail-closed reaches the merge-queue and review steps through env"
+
+rv=$(step_run "Review the diff against the base branch")
+assert_contains "$rv" '[ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)' "the script gets --fail-closed only when the input is true"
+
+# Acceptance 4: the fail-closed forms are a distinct name and a failure,
+# never a conclusion GitHub counts as passing.
+assert_eq "" "$(grep -nE 'neutral|skipped|continue-on-error|check-runs' "$wf" || true)" "no neutral, skipped, continue-on-error or check-runs"
+assert_eq "" "$(grep -nE '^    if:' "$wf" || true)" "no job-level if on the real job"
+assert_contains "$wf_text" "cross-model review (draft, not reviewed)" "workflow carries the draft name"
+
+fc=test/fixtures/consumer-fail-closed/.github/workflows/cross-model-review.yml
+assert_file "$fc" "fail-closed caller fixture exists"
+assert_eq "      fail-closed: true" "$(diff test/fixtures/consumer-single-tier/.github/workflows/cross-model-review.yml "$fc" | sed -n 's/^> //p')" "the fail-closed fixture is the single-tier caller plus one line"
+for fixture in consumer-single-tier consumer-two-tier; do
+  assert_eq "" "$(grep -n 'fail-closed' "test/fixtures/$fixture/.github/workflows/cross-model-review.yml" || true)" "$fixture caller does not set fail-closed"
+done

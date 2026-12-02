@@ -17,6 +17,14 @@ name: cross-model-review
 # Drafts get an immediate pass with no model call: they cannot merge, so a
 # review would be spent on work in progress. `ready_for_review` fires when
 # a human flips the draft, and that run is the real review.
+#
+# fail-closed (opt-in, default false = the v1.3.3 behaviour above): every
+# non-failing conclusion satisfies a required check (GitHub docs), so the
+# two passes above could satisfy one with no review. With fail-closed, a
+# draft run is named `cross-model review (draft, not reviewed)`, so the
+# required name stays "Expected" until the ready run reports it; a
+# merge_group run fails; and the script fails a change whose commits name no
+# AI vendor (`author vendor unknown`) instead of treating it as human.
 
 on:
   workflow_call:
@@ -24,6 +32,7 @@ on:
       forge-ci-ref: { type: string, required: true }
       required:     { type: boolean, default: true }
       config-path:  { type: string, default: '' }
+      fail-closed:  { type: boolean, default: false }
     secrets:
       anthropic-api-key: { required: false }
       openai-api-key:    { required: false }
@@ -42,7 +51,7 @@ concurrency:
 
 jobs:
   review:
-    name: cross-model review
+    name: ${{ inputs.fail-closed && github.event_name == 'pull_request' && github.event.pull_request.draft && 'cross-model review (draft, not reviewed)' || 'cross-model review' }}
     runs-on: ubuntu-latest
     # Outer bound above the worst-case vendor chain (three vendors at the
     # config's per-request timeout); the per-request timeouts are in the
@@ -54,7 +63,14 @@ jobs:
     steps:
       - name: Merge queue
         if: github.event_name == 'merge_group'
-        run: echo "reviewed at PR level"
+        env:
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
+        run: |
+          if [ "$FAIL_CLOSED" = "true" ]; then
+            echo "::error::merge queue is not supported with fail-closed: the PR-level review cannot be verified here; remove merge_group from the caller or turn fail-closed off"
+            exit 1
+          fi
+          echo "reviewed at PR level"
 
       - name: Draft
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
@@ -123,10 +139,12 @@ jobs:
           ACTOR: ${{ github.actor }}
           REQUIRED: ${{ inputs.required }}
           CONFIG_PATH: ${{ inputs.config-path }}
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$PR_BASE_REF"
           args=(--base "origin/$PR_BASE_REF")
           [ "$REQUIRED" = "true" ] || args+=(--advisory)
           [ -z "$CONFIG_PATH" ] || args+=(--config "$CONFIG_PATH")
+          [ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)
           node .forge-ci/scripts/cross-model-review.mjs "${args[@]}"
