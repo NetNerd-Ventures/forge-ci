@@ -26,7 +26,8 @@ name: cross-model-review
 # merge_group run fails; and the script fails a change whose commits name no
 # AI vendor (`author vendor unknown`) instead of treating it as human.
 # Also under fail-closed: any other trigger fails; a push removes the
-# review-override label (one override covers one head); and the label
+# review-override label, and an honoured override is bound to its head SHA
+# in the sticky comment (one override covers one head); and the label
 # counts only if an `override-allowlist` login applied it (issue events API,
 # read with the job's pull-requests scope; empty allowlist = no override);
 # the PR-head checkout does not persist GITHUB_TOKEN and the base fetch gets
@@ -41,7 +42,7 @@ on:
       config-path:  { type: string, default: '' }
       fail-closed:  { type: boolean, default: false }
       # fail-closed only: comma-separated logins whose review-override label
-      # counts. Empty = the label counts whoever applied it (as v1.3.3).
+      # counts. Empty = no override is honoured. Ignored with fail-closed off.
       override-allowlist: { type: string, default: '' }
     secrets:
       anthropic-api-key: { required: false }

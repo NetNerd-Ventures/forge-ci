@@ -221,12 +221,22 @@ With `fail-closed: true`:
   script removes the `review-override` label with the job's
   `pull-requests: write` token and reviews the new head. Re-apply the label
   to override again. (A label change made with `GITHUB_TOKEN` starts no new
-  workflow run.)
+  workflow run.) A push the review never sees (to a draft, or while the PR
+  is closed) does not remove the label, so the override is also bound to a
+  head SHA: when it is honoured, the sticky comment records the PR head in
+  an HTML comment, `<!-- review-override-head: <sha> -->`. A later run
+  honours the label only if that SHA is the current head; with no SHA recorded, only a
+  `labeled` run binds it. Otherwise (for example `ready_for_review` or
+  `reopened` after such a push, or a label applied while the PR was a draft)
+  the label is ignored and the comment says so; remove and re-apply it on
+  the ready PR to override that head.
 - **`override-allowlist`** (comma-separated GitHub logins, default empty).
   The label counts only if the most recent `labeled` event for it
   (issue events API, readable with `pull-requests` scope) was by an
   allowlisted login. Otherwise the run goes on as if the label were absent,
-  and the sticky comment names who applied it. Empty = no override is
+  and the sticky comment names who applied it. The lookup reads at most
+  1,000 events (10 pages, oldest first); if all 10 pages are full, who
+  applied the label is unknown and it is ignored. Empty = no override is
   honoured at all (the events API is not read; the comment says the
   allowlist is empty). With the flag off the allowlist is not consulted and
   the label counts whoever applied it, as v1.3.3. Limit: the allowlist checks a GitHub login,

@@ -118,8 +118,9 @@ assert_eq "diff
 log
 show" "$(grep -oE "git\(\['[a-z-]+'" scripts/cross-model-review.mjs | sed -E "s/git\(\['//; s/'//" | sort -u)" "the review script runs only local git subcommands"
 
-# S-F14-2: the labeler allowlist is a string input, default empty (= label
-# honoured from anyone, as v1.3.3), reaching the script through env only.
+# S-F14-2: the labeler allowlist is a string input, default empty (= no
+# override honoured under fail-closed; ignored with it off), reaching the
+# script through env only.
 assert_eq "1" "$(grep -cE "^      override-allowlist: +\{ type: string, default: '' \}$" "$wf")" "override-allowlist is declared string, default empty"
 # shellcheck disable=SC2016 # literal workflow text, not an expansion
 assert_eq "1" "$(grep -c 'OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}' "$wf")" "override-allowlist reaches the review step through env"

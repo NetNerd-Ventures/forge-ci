@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-02 (CMD-016 round 3: S-F14-3 fail-closed only; empty allowlist = no override)
+**Last pruned:** 2026-12-02 (CMD-016 round 4: event cap fails closed; override bound to head SHA)
 
 ## Current state
 
@@ -24,7 +24,10 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   PR checkout `persist-credentials: false`. Round 3 (Router option b): that checkout and the
   scoped base fetch apply only under `fail-closed`; flag off = v1.3.3 checkout and plain
   fetch. Under `fail-closed` an empty `override-allowlist` honours no override; flag off
-  ignores the allowlist (v1.3.3). Sticky-author check stays always on. Draft PR #14; CHANGELOG `1.3.4` proposed, not
+  ignores the allowlist (v1.3.3). Sticky-author check stays always on. Round 4 (fail-closed
+  only): a full 10th events page = labeler unknown, no override; an honoured override records
+  its head SHA in the sticky comment and counts only at that head. S-F14-4 (`config-path` from
+  base, silent fallback to the default when missing) is an accepted always-on change. Draft PR #14; CHANGELOG `1.3.4` proposed, not
   released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
   Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
   words naming forge-ci to merge, tag `v1.3.4` and move `v1`. Overlaps draft #7 (script + test).
