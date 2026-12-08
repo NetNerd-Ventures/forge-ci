@@ -2,8 +2,8 @@
 
 Reusable GitHub Actions workflows + the scripts they run, consumed by other
 repos at a pinned tag (`uses: NetNerd-Ventures/forge-ci/.github/workflows/<wf>.yml@v1`).
-Private repo (Actions access: organization); jobs that check it out mint
-a `forge-ci-app` token (README "Why this repo is private"). Node 22, no npm dependencies, no `package.json`.
+Public repo (MIT); jobs that check it out use the caller's `GITHUB_TOKEN`
+(README "Public repo, any organization"). Node 22, no npm dependencies, no `package.json`.
 
 This file is also data: `scripts/cross-model-review.mjs` feeds a consumer's
 `<base>:CLAUDE.md` to the reviewing model as "project rules". Keep it short
