@@ -41,12 +41,12 @@ const throws = (fn, re, label) => {
   }
 };
 
-const CLAUDE = 'ajbass@gmail.com\nClaude Opus 5 (1M context) <noreply@anthropic.com>\n';
-const CLAUDE_OLD = 'dlolli@gmail.com\nClaude Opus 5 <noreply@anthropic.com>\n';
-const CODEX = 'ajbass@gmail.com\nCodex <codex@openai.com>\n';
-const CODEX_UPPER = 'ajbass@gmail.com\nCodex <CODEX@OpenAI.com>\n';
-const HUMAN = 'ajbass@gmail.com\n\n';
-const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
+const CLAUDE = 'dev@example.com\nClaude Opus 5 (1M context) <noreply@anthropic.com>\n';
+const CLAUDE_OLD = 'other-dev@example.com\nClaude Opus 5 <noreply@anthropic.com>\n';
+const CODEX = 'dev@example.com\nCodex <codex@openai.com>\n';
+const CODEX_UPPER = 'dev@example.com\nCodex <CODEX@OpenAI.com>\n';
+const HUMAN = 'dev@example.com\n\n';
+const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
 
 (async () => {
   const mod = await import(pathToFileURL(SCRIPT).href);

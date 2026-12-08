@@ -376,3 +376,7 @@ shellcheck -x scripts/*.sh test/*.sh
 
 Node 22, no npm dependencies. See `CLAUDE.md` for the working-directory /
 `REPO_ROOT` contract scripts must follow.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

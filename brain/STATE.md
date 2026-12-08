@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-10-27 (#11 closed; OpenAI reviewer model to Sol)
+**Last pruned:** 2026-12-08 (public-release prep)
 
 ## Current state
 
@@ -17,7 +17,7 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 ## In flight
 
 - `wip/review-key-availability`: review uses the vendors whose keys are set; same-vendor
-  review only when no other vendor has a key (Andy, 2026-12-08; plan
+  review only with exactly one key (Andy, 2026-12-08; plan
   `docs/plans/2026-12-08-review-key-availability.md`). Conflicts with #14 in
   `scripts/cross-model-review.mjs`; rebase whichever merges second.
 
