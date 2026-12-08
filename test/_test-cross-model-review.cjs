@@ -73,6 +73,17 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     COMMENT_LIMIT,
     parseArgs,
     renderSummary,
+    STICKY_AUTHOR,
+    UNKNOWN_AUTHOR,
+    authorshipVerdict,
+    assertReviewerNotAuthor,
+    resolveConfig,
+    parseAllowlist,
+    lastLabeler,
+    shouldRemoveOverride,
+    overrideHonoured,
+    recordedOverrideHead,
+    overrideBound,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -226,17 +237,27 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
   // ── sticky comment ──────────────────────────────────────────────────────
 
   eq(STICKY_MARKER, '<!-- cross-model-review -->', 'the marker is exact');
+  const bot = { login: 'github-actions[bot]' };
   const comments = [
-    { id: 1, body: 'looks good' },
-    { id: 2, body: '<!-- cross-model-review-v2 --> not ours' },
-    { id: 3, body: `${STICKY_MARKER}\n## Cross-model review` },
-    { id: 4, body: `${STICKY_MARKER}\nolder duplicate` },
+    { id: 1, body: 'looks good', user: bot },
+    { id: 2, body: '<!-- cross-model-review-v2 --> not ours', user: bot },
+    { id: 3, body: `${STICKY_MARKER}\n## Cross-model review`, user: bot },
+    { id: 4, body: `${STICKY_MARKER}\nolder duplicate`, user: bot },
   ];
-  eq(findStickyComment(comments), { id: 3, body: `${STICKY_MARKER}\n## Cross-model review` },
+  eq(findStickyComment(comments), { id: 3, body: `${STICKY_MARKER}\n## Cross-model review`, user: bot },
     'the first comment carrying the marker is the sticky one');
   eq(findStickyComment([comments[0], comments[1]]), null, 'a marker with a suffix does not match; no comment means create');
-  eq(findStickyComment([{ id: 9, body: `intro text ${STICKY_MARKER} tail` }]).id, 9, 'the marker may sit anywhere in the body');
-  eq(findStickyComment([{ id: 9 }]), null, 'a comment with no body is skipped, not thrown on');
+  eq(findStickyComment([{ id: 9, body: `intro text ${STICKY_MARKER} tail`, user: bot }]).id, 9, 'the marker may sit anywhere in the body');
+  eq(findStickyComment([{ id: 9, user: bot }]), null, 'a comment with no body is skipped, not thrown on');
+  // A4 (P3): only the identity the script posts as may own the sticky comment.
+  eq(STICKY_AUTHOR, 'github-actions[bot]', 'the sticky author is the workflow GITHUB_TOKEN identity');
+  eq(findStickyComment([{ id: 5, body: `${STICKY_MARKER}\nPASS (forged)`, user: { login: 'mallory' } }, comments[2]]).id, 3,
+    'a marker comment from another user is ignored; the bot comment after it is the sticky one');
+  eq(findStickyComment([{ id: 5, body: `${STICKY_MARKER}\nPASS (forged)`, user: { login: 'mallory' } }]), null,
+    'a marker comment from another user alone means create a fresh one');
+  eq(findStickyComment([{ id: 6, body: STICKY_MARKER }]), null, 'a marker comment with no user is ignored');
+  eq(findStickyComment([{ id: 7, body: STICKY_MARKER, user: { login: 'github-actions' } }]), null,
+    'a user named like the bot without the [bot] suffix is not the bot');
   eq(renderComment({
     reviewer: { vendor: 'openai', model: 'gpt-6-astra' }, authors: ['human', 'anthropic'],
     findings: [f('high')], wouldDoDifferently: 'nothing', verdict: { pass: false, blocking: 1, overridden: false, reason: 'r' },
@@ -377,6 +398,348 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(advisoryRun.status, 0, 'crash path: --advisory forces exit 0 even when the run throws');
     const requiredRun = runCrash([]);
     eq(requiredRun.status, 1, 'crash path: without --advisory a crash still exits 1');
+  }
+
+  // ── CMD-016: --fail-closed (P1 unknown author, runtime reviewer guard) ──
+
+  // Golden values: detectAuthorVendors + chooseReviewer output at v1.3.3
+  // (048733a) for the same logs. Flag off must keep producing exactly these.
+  const GOLDEN = {
+    none: ['', { authors: [], ai: [] }, { primary: 'xai', order: ['xai', 'openai', 'anthropic'] }],
+    human: [HUMAN, { authors: ['human'], ai: [] }, { primary: 'xai', order: ['xai', 'openai', 'anthropic'] }],
+    anthropic: [CLAUDE, { authors: ['human', 'anthropic'], ai: ['anthropic'] }, { primary: 'openai', order: ['openai', 'xai'] }],
+    openai: [CODEX, { authors: ['human', 'openai'], ai: ['openai'] }, { primary: 'anthropic', order: ['anthropic', 'xai'] }],
+    both: [CLAUDE + '\n' + CODEX, { authors: ['human', 'anthropic', 'openai'], ai: ['anthropic', 'openai'] }, { primary: 'xai', order: ['xai'] }],
+    dependabot: ['49699333+dependabot[bot]@users.noreply.github.com\n\n', { authors: ['human'], ai: [] }, { primary: 'xai', order: ['xai', 'openai', 'anthropic'] }],
+    xaiTrailer: ['ajbass@gmail.com\nGrok <grok@x.ai>\n', { authors: ['human'], ai: [] }, { primary: 'xai', order: ['xai', 'openai', 'anthropic'] }],
+    cursor: ['ajbass@gmail.com\nCursor Agent <cursoragent@cursor.com>\n', { authors: ['human'], ai: [] }, { primary: 'xai', order: ['xai', 'openai', 'anthropic'] }],
+  };
+  const MODES = [
+    { advisory: false, labels: [], event: 'synchronize' },
+    { advisory: true, labels: [], event: 'synchronize' },
+    { advisory: false, labels: [OVERRIDE_LABEL], event: 'synchronize' },
+    { advisory: true, labels: [OVERRIDE_LABEL], event: 'synchronize' },
+    { advisory: false, labels: ['bug'], event: 'labeled' },
+  ];
+  for (const [name, [log, expDetect, expReviewer]] of Object.entries(GOLDEN)) {
+    const detected = detectAuthorVendors(log, config);
+    eq(detected, expDetect, `golden ${name}: detection equals v1.3.3`);
+    const reviewer = chooseReviewer(detected.ai, config);
+    eq({ primary: reviewer.primary, order: reviewer.order }, expReviewer, `golden ${name}: reviewer and fallback order equal v1.3.3`);
+    eq(reviewer.selfReview, false, `golden ${name}: with every key set it is never a same-vendor review`);
+    eq(reviewer.order.some((v) => detected.ai.includes(v)), false, `golden ${name}: no reviewer or fallback is a detected author`);
+    for (const v of reviewer.order) assertReviewerNotAuthor(v, detected.ai);
+    pass++;
+    for (const mode of MODES) {
+      const tag = `${name} ${JSON.stringify(mode)}`;
+      eq(authorshipVerdict({ ai: detected.ai, config, failClosed: false, actor: 'a', ...mode }), null,
+        `flag off, ${tag}: no authorship gate, the run goes on exactly as v1.3.3`);
+      const gated = authorshipVerdict({ ai: detected.ai, config, failClosed: true, actor: 'a', ...mode });
+      if (detected.ai.length) {
+        eq(gated, null, `fail-closed, ${tag}: known AI author, the review runs as before`);
+      } else if (hasOverride(mode.labels)) {
+        eq(gated && gated.pass === true && gated.overridden === true && gated.skipModel === true, true,
+          `fail-closed, ${tag}: unknown author with review-override passes through evaluateVerdict, no model call`);
+      } else {
+        eq(gated && gated.skipModel === true && gated.wouldFail === true && gated.pass === mode.advisory, true,
+          `fail-closed, ${tag}: unknown author is FAIL with no model call (exit 0 only under advisory)`);
+        eq(gated.reason.startsWith(`${UNKNOWN_AUTHOR}: `), true, `fail-closed, ${tag}: reason names the unknown author`);
+      }
+    }
+  }
+  eq(UNKNOWN_AUTHOR, 'author vendor unknown', 'the unknown-author reason prefix is exact');
+  {
+    const v = authorshipVerdict({ ai: [], config, failClosed: true, labels: [], event: 'opened', actor: 'a', advisory: true });
+    const c = renderComment({ reviewer: null, authors: ['human'], findings: null, wouldDoDifferently: '', verdict: v, note: 'n' });
+    eq(c.includes('**Verdict:** ADVISORY (would FAIL): author vendor unknown'), true, 'advisory: the comment says the unknown author would fail');
+    const s = renderSummary({ verdict: v, authors: ['human'], reviewerUsed: null, note: '' });
+    eq(s.includes('ADVISORY (would FAIL): author vendor unknown'), true, 'advisory: the step summary says it would fail');
+    const r = authorshipVerdict({ ai: [], config, failClosed: true, labels: [], event: 'opened', actor: 'a', advisory: false });
+    const c2 = renderComment({ reviewer: null, authors: ['human'], findings: null, wouldDoDifferently: '', verdict: r, note: 'n' });
+    eq(c2.includes('**Verdict:** FAIL: author vendor unknown'), true, 'required: the comment says FAIL');
+    eq(r.reason.includes('anthropic.com') && r.reason.includes('openai.com'), true, 'the reason lists the config author domains');
+  }
+  throws(() => assertReviewerNotAuthor('openai', ['openai']), /author/i, 'runtime assertion: a reviewer that is a detected author throws');
+  throws(() => assertReviewerNotAuthor('xai', ['anthropic', 'xai']), /author/i, 'runtime assertion: holds for any vendor');
+  {
+    // Forced bad selection reaching the vendor loop: the guard throws before
+    // any call (no key is set, so a call would fail differently) and is not
+    // swallowed as a vendor failure that falls back to the next vendor.
+    let err = null;
+    try {
+      await review(['anthropic', 'xai'], config, { system: 's', user: 'u' }, ['anthropic', 'xai'], ['anthropic']);
+    } catch (e) { err = e; }
+    eq(/author/i.test(String(err && err.message)) && !/every eligible reviewer failed/.test(String(err && err.message)), true,
+      'runtime assertion: a forced bad order throws from the vendor loop, no fallback');
+  }
+  {
+    // The flagged one-key same-vendor review (1.4.0) passes the assertion: it
+    // reaches the vendor call, which fails here only because no key is set.
+    const saved = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    let err = null;
+    try {
+      await review(['anthropic'], config, { system: 's', user: 'u' }, ['anthropic'], ['anthropic'], true);
+    } catch (e) { err = e; }
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
+    eq(/ANTHROPIC_API_KEY is not set/.test(String(err && err.message)) && !/detected author/.test(String(err && err.message)), true,
+      'same-vendor review: the not-an-author assertion is skipped, the vendor is called');
+  }
+  eq(parseArgs(['--base', 'x']).failClosed, false, 'parseArgs: --fail-closed defaults to off');
+  eq(parseArgs(['--fail-closed', '--base', 'x']).failClosed, true, 'parseArgs: --fail-closed turns it on');
+  {
+    // End to end through main(): with every key and GITHUB_TOKEN unset, a
+    // run that reaches the vendor loop fails on a missing API key; a run the
+    // authorship gate stops first fails only on the comment write.
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-fc-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# rules\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'a.txt'), 'a\n');
+    spawnSync('git', ['-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'human change'], { cwd: consumer });
+    const env = { ...process.env, REPO_ROOT: consumer, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '1', EVENT_NAME: 'synchronize' };
+    for (const k of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GITHUB_STEP_SUMMARY', 'PR_LABELS']) delete env[k];
+    const run = (extra) => spawnSync(process.execPath, [SCRIPT, '--base', 'HEAD~1', ...extra], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+    const off = run([]);
+    eq(off.status === 1 && /no review API key is set/.test(off.stderr), true, 'flag off, human-only: the review step runs (no key: fails there)');
+    const on = run(['--fail-closed']);
+    eq(on.status === 1 && /GITHUB_TOKEN is not set/.test(on.stderr) && !/API_KEY is not set|no review API key/.test(on.stderr), true,
+      'fail-closed, human-only: no vendor is called, exit 1');
+    const dry = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--fail-closed', '--base', 'HEAD~1'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+    eq(dry.status === 0 && dry.stdout.includes('fail-closed:     author vendor unknown'), true, 'dry run reports the fail-closed outcome');
+    const dryOff = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+    eq(dryOff.status === 0 && !dryOff.stdout.includes('fail-closed'), true, 'flag off: dry run output has no fail-closed line');
+  }
+
+  // ── S-F14-4: config-path is read from the base branch, not the PR head ──
+
+  {
+    const seen = [];
+    const showOf = (files) => (spec) => {
+      seen.push(spec);
+      if (!(spec in files)) throw new Error(`fatal: path not in ${spec}`);
+      return files[spec];
+    };
+    const def = resolveConfig({ configPath: '', base: 'origin/main', show: showOf({}) });
+    eq(JSON.stringify(def.config) === JSON.stringify(loadConfig()) && seen.length === 0, true,
+      'no config-path: the forge-ci default config, git is not asked (as v1.3.3)');
+    const cap7 = JSON.stringify({ ...loadConfig(), diffCapBytes: 7 });
+    const onBase = resolveConfig({ configPath: 'cfg.json', base: 'origin/main', show: showOf({ 'origin/main:cfg.json': cap7 }) });
+    eq(onBase.config.diffCapBytes, 7, 'config-path on base: the base copy is used');
+    eq(seen.includes('origin/main:cfg.json'), true, 'config-path is read as <base>:<path>');
+    eq(onBase.source, 'origin/main:cfg.json', 'config source names the base ref and path');
+    const missing = resolveConfig({ configPath: 'cfg.json', base: 'origin/main', show: showOf({}) });
+    eq(JSON.stringify(missing.config) === JSON.stringify(loadConfig()), true, 'config-path missing on base: falls back to the default config');
+    eq(missing.source, 'forge-ci default (cfg.json is not on origin/main)', 'fallback is named in the source');
+    throws(() => resolveConfig({ configPath: 'cfg.json', base: 'b', show: showOf({ 'b:cfg.json': '{"models":{}}' }) }),
+      /config: models\.anthropic missing/, 'an invalid config on base still fails');
+    throws(() => resolveConfig({ configPath: 'cfg.json', base: 'b', show: showOf({ 'b:cfg.json': 'not json' }) }),
+      /JSON/, 'a non-JSON config on base fails');
+  }
+  {
+    // End to end: the PR head's working-tree copy of config-path is ignored.
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-cfgbase-'));
+    const commit = (msg) => {
+      spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+      spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', msg], { cwd: consumer });
+    };
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# rules\n');
+    commit('init');
+    fs.writeFileSync(path.join(consumer, 'cfg.json'), JSON.stringify({ ...loadConfig(), diffCapBytes: 7 }));
+    commit('head adds a config');
+    const dry = (extra) => spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1', ...extra], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    const r1 = dry(['--config', 'cfg.json']);
+    eq(r1.status === 0 && r1.stdout.includes(`(cap ${loadConfig().diffCapBytes})`), true, 'a config only on the PR head is ignored: default cap');
+    eq(r1.stdout.includes('config:          forge-ci default (cfg.json is not on HEAD~1)'), true, 'dry run names the fallback');
+    fs.writeFileSync(path.join(consumer, 'cfg.json'), JSON.stringify({ ...loadConfig(), diffCapBytes: 9 }));
+    commit('head edits the config');
+    const r2 = dry(['--config', 'cfg.json']);
+    eq(r2.status === 0 && r2.stdout.includes('(cap 7)'), true, 'the base copy wins over the head edit');
+    const r3 = dry([]);
+    eq(r3.status === 0 && !r3.stdout.includes('config:'), true, 'no config-path: dry run output unchanged');
+  }
+
+  // ── S-F14-2: override covers one head; optional labeler allowlist ──────
+
+  {
+    eq(parseAllowlist(''), [], 'allowlist: empty input is empty');
+    eq(parseAllowlist(undefined), [], 'allowlist: unset is empty');
+    eq(parseAllowlist(' AndyBass, @other ,,'), ['andybass', 'other'], 'allowlist: trims, drops @ and blanks, folds case');
+
+    const ev = (event, name, login, at) => ({ event, label: { name }, actor: { login }, created_at: at });
+    eq(lastLabeler([]), null, 'lastLabeler: no events');
+    eq(lastLabeler([ev('labeled', 'bug', 'a', '2026-01-01T00:00:00Z')]), null, 'lastLabeler: another label does not count');
+    eq(lastLabeler([
+      ev('labeled', 'review-override', 'andy', '2026-01-01T00:00:00Z'),
+      ev('unlabeled', 'review-override', 'andy', '2026-01-02T00:00:00Z'),
+      ev('labeled', 'Review-Override', 'mallory', '2026-01-03T00:00:00Z'),
+    ]), 'mallory', 'lastLabeler: the most recent labeled event wins, label case folded');
+    eq(lastLabeler([
+      ev('labeled', 'review-override', 'mallory', '2026-01-03T00:00:00Z'),
+      ev('labeled', 'review-override', 'andy', '2026-01-01T00:00:00Z'),
+    ]), 'mallory', 'lastLabeler: most recent by created_at, not by list position');
+
+    const OV = ['review-override'];
+    for (const event of ['opened', 'synchronize', 'reopened', 'ready_for_review', 'labeled', 'unlabeled']) {
+      eq(shouldRemoveOverride({ failClosed: false, event, labels: OV }), false, `remove: flag off never removes (${event}, as v1.3.3)`);
+      eq(shouldRemoveOverride({ failClosed: true, event, labels: OV }), event === 'synchronize', `remove: fail-closed removes only on synchronize (${event})`);
+    }
+    eq(shouldRemoveOverride({ failClosed: true, event: 'synchronize', labels: ['bug'] }), false, 'remove: nothing to remove without the label');
+
+    const table = [
+      // failClosed, allowlist, labeler, honoured
+      [false, [], 'mallory', true],
+      [false, ['andybass'], 'mallory', true],
+      [true, [], 'mallory', false],
+      [true, [], null, false],
+      [true, ['andybass'], 'andybass', true],
+      [true, ['andybass'], 'AndyBass', true],
+      [true, ['andybass'], 'mallory', false],
+      [true, ['andybass'], null, false],
+    ];
+    for (const [failClosed, allowlist, labeler, want] of table) {
+      eq(overrideHonoured({ failClosed, allowlist, labeler }), want, `honoured: failClosed=${failClosed} allowlist=${allowlist} labeler=${labeler}`);
+    }
+
+    // Nit 2: the override is bound to the head it was honoured at.
+    const A = 'a'.repeat(40);
+    const B = 'b'.repeat(40);
+    const bodyAt = (sha) => renderComment({ reviewer: null, authors: [], findings: null, wouldDoDifferently: '', verdict: { pass: true, reason: 'r' }, note: '', overrideHead: sha });
+    eq(recordedOverrideHead(bodyAt(A)), A, 'binding: the head recorded in the comment parses back');
+    eq(recordedOverrideHead(bodyAt(undefined)), null, 'binding: no head recorded');
+    eq(recordedOverrideHead(null), null, 'binding: no sticky comment');
+    eq(bodyAt(undefined), renderComment({ reviewer: null, authors: [], findings: null, wouldDoDifferently: '', verdict: { pass: true, reason: 'r' }, note: '' }), 'binding: no head, comment unchanged (v1.3.3)');
+    const bound = [
+      // recorded, head, event, bound
+      [A, A, 'ready_for_review', true],
+      [A, B, 'ready_for_review', false],
+      [A, B, 'reopened', false],
+      [A, B, 'labeled', false],
+      ['stale', B, 'labeled', false],
+      [null, B, 'labeled', true],
+      [null, B, 'reopened', false],
+      [null, B, 'opened', false],
+    ];
+    for (const [recorded, head, event, want] of bound) {
+      eq(overrideBound({ recorded, head, event }), want, `bound: recorded=${recorded && recorded.slice(0, 5)} head=${head.slice(0, 5)} ${event}`);
+    }
+  }
+  {
+    // End to end through main() with fetch stubbed (no network): records
+    // every GitHub call and answers issue events from STUB_EVENTS.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-ov-'));
+    const stub = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(stub, `import fs from 'node:fs';
+globalThis.fetch = async (url, init = {}) => {
+  const method = init.method || 'GET';
+  fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ method, url, body: init.body || null }) + '\\n');
+  let out = [];
+  if (method === 'POST') out = { id: 1 };
+  else if (method === 'GET' && url.includes('/events')) out = JSON.parse(process.env.STUB_EVENTS || '[]');
+  else if (method === 'GET' && url.includes('/comments')) out = JSON.parse(process.env.STUB_COMMENTS || '[]');
+  return new Response(JSON.stringify(out), { status: 200 });
+};
+`);
+    const consumer = path.join(dir, 'repo');
+    fs.mkdirSync(consumer);
+    const g = (...a) => spawnSync('git', a, { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# rules\n');
+    g('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.');
+    g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+    fs.writeFileSync(path.join(consumer, 'a.txt'), 'a\n');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'human');
+    g('branch', 'human');
+    fs.writeFileSync(path.join(consumer, 'b.txt'), 'b\n');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'add', '.');
+    g('-c', 'user.email=human@example.com', '-c', 'user.name=h', 'commit', '-qm', 'ai\n\nCo-Authored-By: Claude <noreply@anthropic.com>');
+    let n = 0;
+    const run = ({ event, extra = [], allowlist = '', events = [], comments = [], base = 'HEAD~2' }) => {
+      const log = path.join(dir, `log-${n++}.jsonl`);
+      fs.writeFileSync(log, '');
+      const env = {
+        ...process.env, REPO_ROOT: consumer, GITHUB_REPOSITORY: 'o/r', PR_NUMBER: '5', EVENT_NAME: event, ACTOR: 'pusher',
+        PR_LABELS: '["review-override"]', GITHUB_TOKEN: 'stub', OVERRIDE_ALLOWLIST: allowlist,
+        STUB_LOG: log, STUB_EVENTS: JSON.stringify(events), STUB_COMMENTS: JSON.stringify(comments),
+      };
+      for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GITHUB_STEP_SUMMARY']) delete env[k];
+      const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, SCRIPT, '--base', base, ...extra], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+      const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const posted = calls.filter((c) => c.method === 'POST' || c.method === 'PATCH').map((c) => JSON.parse(c.body).body).join('\n');
+      return { ...r, calls, posted };
+    };
+    const del = (calls) => calls.filter((c) => c.method === 'DELETE').map((c) => c.url);
+    const evGets = (calls) => calls.filter((c) => c.url.includes('/events'));
+    const labeledBy = (login) => [{ event: 'labeled', label: { name: 'review-override' }, actor: { login }, created_at: '2026-01-01T00:00:00Z' }];
+
+    // (a) synchronize: fail-closed removes the label, and the new head is reviewed.
+    const syncOff = run({ event: 'synchronize' });
+    eq(del(syncOff.calls), [], 'flag off, synchronize: label not removed (v1.3.3)');
+    const syncOn = run({ event: 'synchronize', extra: ['--fail-closed'] });
+    eq(del(syncOn.calls), ['https://api.github.com/repos/o/r/issues/5/labels/review-override'], 'fail-closed, synchronize: the override label is removed');
+    eq(syncOn.status === 1 && /no review API key is set/.test(syncOn.stderr), true, 'fail-closed, synchronize: the new head is reviewed, not overridden');
+    const syncList = run({ event: 'synchronize', extra: ['--fail-closed'], base: 'HEAD~2', allowlist: 'andybass' });
+    eq(del(syncList.calls).length, 1, 'fail-closed, synchronize: removal happens with an allowlist too');
+
+    // (b) allowlist, human-only change (unknown author: only the override can pass it).
+    const humanRun = (o) => {
+      g('checkout', '-q', 'human');
+      try { return run({ base: 'HEAD~1', event: 'opened', extra: ['--fail-closed'], ...o }); } finally { g('checkout', '-q', 'main'); }
+    };
+    const noList = humanRun({ events: labeledBy('mallory') });
+    eq(noList.status === 1 && evGets(noList.calls).length === 0, true, 'fail-closed, empty allowlist: the label is ignored (no override), events not read, unknown author fails');
+    eq(noList.posted.includes('override-allowlist is empty') && noList.posted.includes('author vendor unknown'), true, 'fail-closed, empty allowlist: the comment explains the empty allowlist');
+    const ok = humanRun({ event: 'labeled', allowlist: 'andybass', events: labeledBy('AndyBass') });
+    eq(ok.status === 0 && evGets(ok.calls).length === 1, true, 'allowlist: label applied by an allowlisted login passes');
+    const bad = humanRun({ allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(bad.status, 1, 'allowlist: label applied by someone else is ignored, unknown author fails');
+    eq(bad.posted.includes('applied by @mallory') && bad.posted.includes('author vendor unknown'), true, 'allowlist: the comment says who applied the ignored label');
+    const offList = humanRun({ extra: [], allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(evGets(offList.calls).length, 0, 'flag off: the allowlist is not consulted (v1.3.3)');
+    // labeled event: an honoured label skips the model call and passes.
+    const offLabeled = humanRun({ event: 'labeled', extra: [], allowlist: 'andybass', events: labeledBy('mallory') });
+    eq(offLabeled.status === 0 && evGets(offLabeled.calls).length === 0, true, 'flag off, labeled by anyone: the label is honoured, events not read (v1.3.3)');
+    const onLabeled = humanRun({ event: 'labeled', events: labeledBy('AndyBass') });
+    eq(onLabeled.status === 1 && evGets(onLabeled.calls).length === 0, true, 'fail-closed, empty allowlist, labeled event: no override, unknown author fails');
+
+    // Nit 1: the events lookup stops at 10 pages; a full page 10 means the
+    // newest labeler may be missing, so the labeler is unknown (fail closed).
+    const hundred = Array.from({ length: 100 }, () => labeledBy('AndyBass')[0]);
+    const capped = humanRun({ event: 'labeled', allowlist: 'andybass', events: hundred });
+    eq(capped.status === 1 && evGets(capped.calls).length === 10, true, 'event cap: a full page 10 means no override, unknown author fails');
+    eq(capped.posted.includes('more than 1,000'), true, 'event cap: the comment says the labeler could not be read');
+    const under = humanRun({ event: 'labeled', allowlist: 'andybass', events: hundred.slice(1) });
+    eq(under.status === 0 && evGets(under.calls).length === 1, true, 'event cap: a short page is read in full, override honoured');
+
+    // Nit 2: the override is bound to the head it was honoured at.
+    g('checkout', '-q', 'human');
+    const headSha = g('rev-parse', 'HEAD').stdout.toString().trim();
+    g('checkout', '-q', 'main');
+    const sticky = (sha) => [{ id: 9, user: { login: STICKY_AUTHOR }, body: `${STICKY_MARKER}\n<!-- review-override-head: ${sha} -->\nold` }];
+    const headLine = `<!-- review-override-head: ${headSha} -->`;
+    // (b) labeled at the current head, allowlisted: honoured, head recorded.
+    eq(ok.posted.includes(headLine), true, 'binding: a labeled run records the head it honoured the override at');
+    // (a) applied at head A, new head arrives while the review did not run.
+    for (const event of ['ready_for_review', 'reopened']) {
+      const stale = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky('a'.repeat(40)) });
+      eq(stale.status === 1 && del(stale.calls).length === 0, true, `binding, ${event}: an override recorded at another head is not honoured, unknown author fails`);
+      eq(stale.posted.includes('not applied at the current head') && !stale.posted.includes(headLine), true, `binding, ${event}: the comment says why and records no head`);
+      const same = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky(headSha) });
+      eq(same.status === 0 && same.posted.includes(headLine), true, `binding, ${event}: recorded at this head, honoured and re-recorded`);
+      const none = humanRun({ event, allowlist: 'andybass', events: labeledBy('AndyBass') });
+      eq(none.status, 1, `binding, ${event}: nothing recorded and not a labeled run, not honoured`);
+    }
+    const staleLabeled = humanRun({ event: 'labeled', allowlist: 'andybass', events: labeledBy('AndyBass'), comments: sticky('a'.repeat(40)) });
+    eq(staleLabeled.status, 1, 'binding: a labeled run (any label) does not revive an override recorded at another head');
+    // (c) flag off: honoured, no head recorded, comments not read first.
+    const offBound = humanRun({ event: 'labeled', extra: [], allowlist: 'andybass', events: labeledBy('mallory'), comments: sticky('a'.repeat(40)) });
+    eq(offBound.status === 0 && !offBound.posted.includes('review-override-head'), true, 'flag off: the label is honoured whatever head is recorded, none recorded (v1.3.3)');
   }
 
   if (fail.length) {

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.1 — proposed, not released
+
+Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
+
+- `cross-model-review.yml`: new input `fail-closed` (boolean, default `false`). When true, a draft PR run is named `cross-model review (draft, not reviewed)`, so the required `review / cross-model review` is never reported by a draft. A `merge_group` run fails instead of passing. The script gets `--fail-closed`.
+- `scripts/cross-model-review.mjs --fail-closed`: a change with no AI vendor from config `authors` in its commits (`author vendor unknown`) fails without a model call. `review-override` still passes it.
+- `scripts/cross-model-review.mjs` (always on): a runtime assertion before every vendor call that the vendor is not a detected author; `findStickyComment` accepts only a `github-actions[bot]` comment, so a marker comment posted by anyone else is ignored and a fresh one is created.
+- `cross-model-review.yml --fail-closed` (round 2, Security S-F14-1/2): a trigger other than `pull_request` or `merge_group` fails in a first `Unsupported event` step. A `synchronize` run removes the `review-override` label, so one override covers one head. New input `override-allowlist` (string, default `''`): when set, the label counts only if the issue events API shows an allowlisted login applied it last; otherwise it is ignored and the comment says who applied it. Round 3: with `fail-closed`, an empty allowlist honours no override (the label is ignored, the events API is not read, the comment says the allowlist is empty); with the flag off the allowlist is not consulted and the label is honoured from anyone, as v1.4.0. The allowlist cannot tell an agent from Andy while agents act as the `andybass` account; that stays Andy's decision. Callers must set the allowlist before making the check required, or the override is disabled.
+- `fail-closed` only (round 4, Reviewer nits): the issue-events lookup reads at most 10 pages; a full page 10 means the labeler is unknown and the override is ignored. An honoured override is bound to the PR head: the sticky comment records `<!-- review-override-head: <sha> -->`, and a later run honours the label only at that head (with none recorded, only a `labeled` run binds it). So a push to a draft or a closed PR, which no review run sees, cannot carry an override into the `ready_for_review` or `reopened` run; remove and re-apply the label there. The `synchronize` removal stays.
+- Always on (S-F14-4), accepted by Router as an always-on change: `config-path` is read from the base branch (`git show origin/<base>:<path>`), not the PR head; a path missing on base falls back silently to the forge-ci default config (no failure, no warning). No caller sets `config-path` today, so nothing changes for them.
+- `fail-closed` only (S-F14-3, round 3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. With the flag off, the PR-head checkout and the fetch are exactly v1.4.0 (complementary checkout steps; plain `git fetch`). Not exercised by a live run before release.
+- New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
+- Release (only with Andy's go): merge, create the immutable `v1.4.1` tag on the merge commit, then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.4.0`, which stays at `14668a7`.
+- Merged with 1.4.0: the always-on "reviewer is not a detected author" assertion skips the one flagged same-vendor case from 1.4.0 (exactly one review key, held by an author).
+
 ## 1.4.0 — 2026-12-08
 
 The repo is public (wiki off) as of 2026-12-08, so any GitHub organization can call these workflows. #15, #16, #17.

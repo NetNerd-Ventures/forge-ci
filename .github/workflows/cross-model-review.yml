@@ -7,9 +7,10 @@ name: cross-model-review
 #
 # Who reviews whom (scripts/cross-model-review.mjs, config in
 # scripts/cross-model-review.config.json, or a consumer override passed via
-# `config-path`): a vendor that did not write the code grades it. Only
-# vendors whose key is passed are asked; with exactly one key, held by an
-# author, that vendor reviews its own change and the comment says so. No key fails.
+# `config-path`, read from the base branch like CLAUDE.md, default if it is
+# not there): a vendor that did not write the code grades it. Only vendors
+# whose key is passed are asked; with exactly one key, held by an author,
+# that vendor reviews its own change and the comment says so. No key fails.
 #
 # merge_group: the PR was already reviewed at PR level and the queue build
 # has no PR context, so the job reports a pass without checking out or
@@ -18,6 +19,22 @@ name: cross-model-review
 # Drafts get an immediate pass with no model call: they cannot merge, so a
 # review would be spent on work in progress. `ready_for_review` fires when
 # a human flips the draft, and that run is the real review.
+#
+# fail-closed (opt-in, default false = the v1.3.3 behaviour above): every
+# non-failing conclusion satisfies a required check (GitHub docs), so the
+# two passes above could satisfy one with no review. With fail-closed, a
+# draft run is named `cross-model review (draft, not reviewed)`, so the
+# required name stays "Expected" until the ready run reports it; a
+# merge_group run fails; and the script fails a change whose commits name no
+# AI vendor (`author vendor unknown`) instead of treating it as human.
+# Also under fail-closed: any other trigger fails; a push removes the
+# review-override label, and an honoured override is bound to its head SHA
+# in the sticky comment (one override covers one head); and the label
+# counts only if an `override-allowlist` login applied it (issue events API,
+# read with the job's pull-requests scope; empty allowlist = no override);
+# the PR-head checkout does not persist GITHUB_TOKEN and the base fetch gets
+# it via GIT_CONFIG_* env for that one command. Off, checkout and fetch are
+# exactly v1.3.3.
 
 on:
   workflow_call:
@@ -25,6 +42,10 @@ on:
       forge-ci-ref: { type: string, required: true }
       required:     { type: boolean, default: true }
       config-path:  { type: string, default: '' }
+      fail-closed:  { type: boolean, default: false }
+      # fail-closed only: comma-separated logins whose review-override label
+      # counts. Empty = no override is honoured. Ignored with fail-closed off.
+      override-allowlist: { type: string, default: '' }
     secrets:
       anthropic-api-key: { required: false }
       openai-api-key:    { required: false }
@@ -44,7 +65,7 @@ concurrency:
 
 jobs:
   review:
-    name: cross-model review
+    name: ${{ inputs.fail-closed && github.event_name == 'pull_request' && github.event.pull_request.draft && 'cross-model review (draft, not reviewed)' || 'cross-model review' }}
     runs-on: ubuntu-latest
     # Outer bound above the worst-case vendor chain (three vendors at the
     # config's per-request timeout); the per-request timeouts are in the
@@ -54,16 +75,35 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # fail-closed only: any other trigger (push, workflow_dispatch, ...)
+      # would skip every step below and pass under the real name unreviewed.
+      - name: Unsupported event
+        if: inputs.fail-closed && github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          echo "::error::fail-closed: event $EVENT_NAME is not supported; the review runs only on pull_request. Remove that trigger from the caller or turn fail-closed off"
+          exit 1
+
       - name: Merge queue
         if: github.event_name == 'merge_group'
-        run: echo "reviewed at PR level"
+        env:
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
+        run: |
+          if [ "$FAIL_CLOSED" = "true" ]; then
+            echo "::error::merge queue is not supported with fail-closed: the PR-level review cannot be verified here; remove merge_group from the caller or turn fail-closed off"
+            exit 1
+          fi
+          echo "reviewed at PR level"
 
       - name: Draft
         if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: echo "draft PR, reviewed when marked ready for review"
 
+      # PR-head checkout, twice with complementary ifs: fail-closed off is the
+      # v1.3.3 step unchanged; fail-closed on does not persist the token.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && !inputs.fail-closed
         with:
           # The head commit, not the synthetic merge commit the event checks
           # out by default: authorship is read from the branch's own commits,
@@ -73,6 +113,20 @@ jobs:
           # three-dot.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && inputs.fail-closed
+        with:
+          # The head commit, not the synthetic merge commit the event checks
+          # out by default: authorship is read from the branch's own commits,
+          # and a merge commit authored by GitHub would count as a human.
+          # A SHA cannot carry an injection. Full history because authorship
+          # comes from every commit since the base branch and the diff is
+          # three-dot.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          # The job holds vendor keys; keep GITHUB_TOKEN out of .git/config.
+          # The one base fetch below passes it for that command only.
+          persist-credentials: false
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
@@ -112,10 +166,23 @@ jobs:
           ACTOR: ${{ github.actor }}
           REQUIRED: ${{ inputs.required }}
           CONFIG_PATH: ${{ inputs.config-path }}
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
+          OVERRIDE_ALLOWLIST: ${{ inputs.override-allowlist }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$PR_BASE_REF"
+          if [ "$FAIL_CLOSED" = "true" ]; then
+            # Same header actions/checkout uses, via env (not argv, not
+            # .git/config), for this fetch only; private repos need it.
+            auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+              git fetch --no-tags origin "$PR_BASE_REF"
+          else
+            # v1.3.3: the checkout persisted GITHUB_TOKEN, so a plain fetch.
+            git fetch --no-tags origin "$PR_BASE_REF"
+          fi
           args=(--base "origin/$PR_BASE_REF")
           [ "$REQUIRED" = "true" ] || args+=(--advisory)
           [ -z "$CONFIG_PATH" ] || args+=(--config "$CONFIG_PATH")
+          [ "$FAIL_CLOSED" != "true" ] || args+=(--fail-closed)
           node .forge-ci/scripts/cross-model-review.mjs "${args[@]}"

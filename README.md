@@ -163,7 +163,8 @@ prerequisites"). `promote.yml` owns the integration→production PR.
 
 ### `cross-model-review.yml`
 
-Caller job id: `review`. Job name `cross-model review`. Posts one sticky PR
+Caller job id: `review`. Job name `cross-model review` (a draft run under
+`fail-closed: true` is `cross-model review (draft, not reviewed)`). Posts one sticky PR
 comment from a vendor that did not write the change.
 
 Each of the three API keys is optional; pass at least one. Only vendors with a
@@ -182,6 +183,16 @@ falling back to the author.
 | `forge-ci-ref` | string | — | yes |
 | `required` | boolean | `true` | no |
 | `config-path` | string | `''` | no |
+| `fail-closed` | boolean | `false` | no |
+| `override-allowlist` | string | `''` | no |
+
+`config-path` is a repo-relative path to a config that replaces
+`scripts/cross-model-review.config.json`. It is read from the **base
+branch** (`git show origin/<base>:<config-path>`), like `CLAUDE.md`, so a
+PR cannot change the authors, models or caps it is reviewed with. If the
+path does not exist on the base branch, the forge-ci default config is
+used (the PR head's copy never is); a config that exists but is invalid
+fails the run.
 
 | Secret | Required |
 | --- | --- |
@@ -190,6 +201,97 @@ falling back to the author.
 | `xai-api-key` | no |
 | `app-id` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 | `app-private-key` | no; unused since 1.4.0 (kept so existing callers stay valid) |
+
+#### `fail-closed` (opt-in)
+
+Off (the default), the workflow behaves exactly as v1.3.3. Draft PRs and
+`merge_group` runs pass under the real check name without a review, and a
+change with no AI vendor in its commits is reviewed as human-only (xAI
+reviews). GitHub counts every non-failing conclusion as satisfying a
+required check, so with the flag off those passes can satisfy
+`review / cross-model review` on a SHA that was never reviewed.
+
+With `fail-closed: true`:
+
+- **Unknown author fails.** The author vendor is known only when a commit
+  since the base has an author email or `Co-Authored-By` trailer on a
+  domain in the config's `authors` list. Anything else counts as unknown:
+  human-only, Dependabot, no commits, stripped or unmatched trailers, or
+  a vendor the config does not list (xAI, Cursor). An unknown author gets
+  no model call. The verdict is `FAIL: author vendor unknown: ...`, with
+  the fix in the sticky comment, and the exit is 1 (0 under
+  `required: false`, where the comment says `ADVISORY (would FAIL)`). The
+  `review-override` label still passes it.
+- **Drafts never report the real name.** A draft PR run is named
+  `cross-model review (draft, not reviewed)`, so the required
+  `review / cross-model review` stays "Expected" until the
+  `ready_for_review` run (or a later non-draft push) reports it.
+- **The merge queue fails.** A `merge_group` run keeps the real name and
+  fails with `merge queue is not supported with fail-closed`, because the
+  PR-level review cannot be verified there. Drop `merge_group` from the
+  caller, or leave fail-closed off.
+- **Other triggers fail.** Any event other than `pull_request` or
+  `merge_group` (for example `push` or `workflow_dispatch`) fails in the
+  first step, instead of skipping every step and passing.
+- **An override covers one head.** On a `synchronize` run (a new push) the
+  script removes the `review-override` label with the job's
+  `pull-requests: write` token and reviews the new head. Re-apply the label
+  to override again. (A label change made with `GITHUB_TOKEN` starts no new
+  workflow run.) A push the review never sees (to a draft, or while the PR
+  is closed) does not remove the label, so the override is also bound to a
+  head SHA: when it is honoured, the sticky comment records the PR head in
+  an HTML comment, `<!-- review-override-head: <sha> -->`. A later run
+  honours the label only if that SHA is the current head; with no SHA recorded, only a
+  `labeled` run binds it. Otherwise (for example `ready_for_review` or
+  `reopened` after such a push, or a label applied while the PR was a draft)
+  the label is ignored and the comment says so; remove and re-apply it on
+  the ready PR to override that head.
+- **`override-allowlist`** (comma-separated GitHub logins, default empty).
+  The label counts only if the most recent `labeled` event for it
+  (issue events API, readable with `pull-requests` scope) was by an
+  allowlisted login. Otherwise the run goes on as if the label were absent,
+  and the sticky comment names who applied it. The lookup reads at most
+  1,000 events (10 pages, oldest first); if all 10 pages are full, who
+  applied the label is unknown and it is ignored. Empty = no override is
+  honoured at all (the events API is not read; the comment says the
+  allowlist is empty). With the flag off the allowlist is not consulted and
+  the label counts whoever applied it, as v1.3.3. Limit: the allowlist checks a GitHub login,
+  not a person. Where agents act through the owner's own account (every
+  agent action in our repos is made as `andybass`), an allowlist of that
+  login cannot tell an agent's label from the owner's. Whether that gap is
+  acceptable, or needs a second identity, is Andy's decision.
+
+Always on, whatever the flag: before every vendor call the script asserts
+that the vendor is not a detected author, and the sticky comment is the
+first marker comment by `github-actions[bot]`. A marker comment by anyone
+else is ignored, and the script posts its own. `config-path` is read from
+the base branch (above).
+
+Fail-closed only: the PR-head checkout uses `persist-credentials: false`,
+and the one `git fetch` of the base ref gets the token as an
+`http.<server>/.extraheader` through `GIT_CONFIG_*` env for that command
+only, masked. With the flag off, checkout and fetch are exactly v1.3.3
+(token persisted by the checkout, plain `git fetch`).
+
+Limit: authorship comes from commit metadata, which the PR author
+controls. A trailer that names the wrong vendor (for example a forged
+`openai.com` trailer on Claude-written code) cannot be detected. In that
+case the same vendor that wrote the code may review it. This check does
+not replace human or agent review, and the override label should be
+restricted to the repo owner.
+
+#### Making the review a required check
+
+1. Set `fail-closed: true` in the caller (see
+   `test/fixtures/consumer-fail-closed/`) once the `v1` you pin declares
+   it. A caller that passes an input the callee does not declare fails.
+2. Set `override-allowlist` (for example `override-allowlist: andybass`)
+   before the check is required. With `fail-closed: true` an empty
+   allowlist disables the override entirely: the label is ignored, whoever
+   applies it.
+3. Set `required: true`.
+4. Add `<caller job id> / cross-model review` (for example
+   `review / cross-model review`) to the branch ruleset's required checks.
 
 ### `migrate.yml`
 

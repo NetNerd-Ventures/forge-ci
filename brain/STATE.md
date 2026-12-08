@@ -17,10 +17,22 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
-  cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
-  `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
-  of `main` before it can land.
+- `task/CMD-016-fail-closed-review`: opt-in `fail-closed` input for cross-model review
+  (unknown author fails, draft renamed, merge queue fails; sticky comment must be by
+  `github-actions[bot]`). Round 2 (Security S-F14-1..4): unsupported events fail, a push
+  removes `review-override`, new `override-allowlist` input, `config-path` read from base,
+  PR checkout `persist-credentials: false`. Round 3 (Router option b): that checkout and the
+  scoped base fetch apply only under `fail-closed`; flag off = v1.3.3 checkout and plain
+  fetch. Under `fail-closed` an empty `override-allowlist` honours no override; flag off
+  ignores the allowlist (v1.3.3). Sticky-author check stays always on. Round 4 (fail-closed
+  only): a full 10th events page = labeler unknown, no override; an honoured override records
+  its head SHA in the sticky comment and counts only at that head. S-F14-4 (`config-path` from
+  base, silent fallback to the default when missing) is an accepted always-on change. Draft PR #14; CHANGELOG `1.4.1` proposed, not
+  released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
+  Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
+  words naming forge-ci to merge, tag `v1.4.1` and move `v1`. Overlaps draft #7 (script + test).
+  Merged `main` (1.4.0) 2026-12-08: the not-an-author assertion skips the one-key
+  same-vendor review; "flag off = v1.3.3" now means flag off = v1.4.0.
 
 ## Closed (checked via `gh pr view`)
 
@@ -52,6 +64,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
-  tag `v1.4.0`, move `v1`.
+- Andy: release words for #14 (merge, tag `v1.4.1`, move `v1`). Nothing is tagged yet.
+- Andy: confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
 - Andy: xAI credits / spending limit for the review key.

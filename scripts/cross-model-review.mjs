@@ -16,11 +16,16 @@
  * all fails the check.
  * Authorship comes from commit author emails and Co-Authored-By trailers on
  * the commits since the base ref, matched against the domains in the config.
+ * With --fail-closed, a change where no config vendor is detected is
+ * "author vendor unknown" and fails without a model call instead of being
+ * reviewed as human-only. Commit metadata can be forged; a trailer naming
+ * the wrong vendor is not detectable here.
  *
  * Verdict: any critical/high finding fails the check unless the PR carries
- * the `review-override` label. A review that could not run (every eligible
- * vendor failed, the diff is over the cap, the comment could not be written)
- * exits 1. A missing review never reads as a clean one.
+ * the `review-override` label (with --fail-closed: removed on each push, and
+ * honoured only from OVERRIDE_ALLOWLIST logins; empty = no override). A review
+ * that could not run (every eligible vendor failed, the diff is over the
+ * cap, the comment could not be written) exits 1. A missing review never reads as a clean one.
  *
  * Node 22, no dependencies: global fetch for the three vendor APIs and the
  * GitHub REST API. Inputs arrive through env (never interpolated into a
@@ -42,6 +47,10 @@ const ROOT = process.env.REPO_ROOT || process.cwd();
 
 export const STICKY_MARKER = '<!-- cross-model-review -->';
 export const OVERRIDE_LABEL = 'review-override';
+// The identity the workflow's GITHUB_TOKEN posts as; only its comment is ours.
+export const STICKY_AUTHOR = 'github-actions[bot]';
+export const UNKNOWN_AUTHOR = 'author vendor unknown';
+export const UNKNOWN_AUTHOR_FIX = 'Fix: add a `Co-Authored-By` trailer naming the AI that wrote the change (for example `Co-Authored-By: Claude <noreply@anthropic.com>`) and push, or, for a change no AI wrote, a maintainer adds the `review-override` label.';
 export const DIFF_TOO_LARGE = 'PR too large for review, split it or add review-override';
 export const VENDORS = ['anthropic', 'openai', 'xai'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
@@ -77,7 +86,28 @@ export const REVIEW_SCHEMA = {
 // ── config ────────────────────────────────────────────────────────────────
 
 export function loadConfig(file = path.join(HERE, 'cross-model-review.config.json')) {
-  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return validateConfig(JSON.parse(fs.readFileSync(file, 'utf8')));
+}
+
+/**
+ * A consumer's config-path is read from the base branch (`show` gets
+ * "<base>:<path>", i.e. `git show`), like the rules: a PR cannot rewrite
+ * the authors, models or caps it is graded with. A path missing on base
+ * falls back to the forge-ci default, never to the PR head's copy.
+ */
+export function resolveConfig({ configPath, base, show }) {
+  if (!configPath) return { config: loadConfig(), source: 'forge-ci default' };
+  const spec = `${base}:${configPath}`;
+  let text;
+  try {
+    text = show(spec);
+  } catch {
+    return { config: loadConfig(), source: `forge-ci default (${configPath} is not on ${base})` };
+  }
+  return { config: validateConfig(JSON.parse(text)), source: spec };
+}
+
+function validateConfig(cfg) {
   for (const v of VENDORS) {
     if (typeof cfg.models?.[v] !== 'string' || !cfg.models[v]) throw new Error(`config: models.${v} missing`);
     if (typeof cfg.lookedUp?.[v] !== 'string') throw new Error(`config: lookedUp.${v} missing`);
@@ -179,6 +209,26 @@ export function availableVendors(env) {
   return VENDORS.filter((v) => Boolean(env[KEY_ENV[v]]));
 }
 
+/** Last guard before any vendor call: the reviewer is never a detected author. */
+export function assertReviewerNotAuthor(vendor, aiVendors) {
+  if (aiVendors.includes(vendor)) throw new Error(`reviewer ${vendor} is a detected author of the change; refusing to call it`);
+}
+
+/**
+ * --fail-closed only. Returns null when the review should run (flag off, or
+ * an AI vendor was detected), otherwise the verdict for an unknown author:
+ * FAIL with no model call, or the override pass when the label is present.
+ */
+export function authorshipVerdict({ ai, config, failClosed, labels, event, actor, advisory = false }) {
+  if (!failClosed || ai.length) return null;
+  if (hasOverride(labels)) return evaluateVerdict({ findings: null, labels, event, actor, advisory });
+  const domains = Object.values(config.authors).flat().join(', ');
+  return {
+    pass: advisory, blocking: 0, overridden: false, skipModel: true, wouldFail: true, advisory,
+    reason: `${UNKNOWN_AUTHOR}: no commit since the base has an author email or Co-Authored-By trailer on ${domains}`,
+  };
+}
+
 // ── diff cap ──────────────────────────────────────────────────────────────
 
 export function checkDiffSize(diff, config) {
@@ -196,6 +246,49 @@ export function checkDiffSize(diff, config) {
 /** GitHub label names are case-insensitive, so the match folds case. */
 export function hasOverride(labels) {
   return Array.isArray(labels) && labels.some((l) => typeof l === 'string' && l.toLowerCase() === OVERRIDE_LABEL);
+}
+
+const isOverride = (l) => typeof l === 'string' && l.toLowerCase() === OVERRIDE_LABEL;
+export const withoutOverride = (labels) => labels.filter((l) => !isOverride(l));
+
+/** override-allowlist input: comma-separated GitHub logins, case folded. */
+export function parseAllowlist(raw) {
+  return String(raw || '').split(',').map((s) => s.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
+}
+
+/** Login on the most recent `labeled` event for the override label (issue events API), or null. */
+export function lastLabeler(events) {
+  let last = null;
+  for (const e of events || []) {
+    if (e?.event !== 'labeled' || !isOverride(e.label?.name)) continue;
+    if (!last || String(e.created_at) >= String(last.created_at)) last = e;
+  }
+  return last?.actor?.login || null;
+}
+
+/** fail-closed only: a push removes the override, so one override covers one head. */
+export function shouldRemoveOverride({ failClosed, event, labels }) {
+  return Boolean(failClosed) && event === 'synchronize' && hasOverride(labels);
+}
+
+/** fail-closed: the head an honoured override was bound to, from the sticky comment body, or null. */
+export function recordedOverrideHead(body) {
+  return /<!-- review-override-head: (\S+) -->/.exec(String(body || ''))?.[1] || null;
+}
+
+/**
+ * fail-closed: the override covers only the head recorded when it was
+ * honoured. With none recorded, only a `labeled` run (the label was just
+ * applied, at this head) binds it.
+ */
+export function overrideBound({ recorded, head, event }) {
+  return recorded ? recorded === head : event === 'labeled';
+}
+
+/** fail-closed: the label counts only if an allowlisted login applied it; an empty allowlist honours none. */
+export function overrideHonoured({ failClosed, allowlist, labeler }) {
+  if (!failClosed) return true;
+  return Boolean(labeler) && allowlist.includes(labeler.toLowerCase());
 }
 
 export function evaluateVerdict({ findings, labels, event, actor, advisory = false }) {
@@ -383,10 +476,13 @@ async function callVendor(vendor, config, prompt) {
   return { model, review: parseReview(vendor, extractText(vendor, data)) };
 }
 
-export async function review(order, config, prompt, available = []) {
+export async function review(order, config, prompt, available = [], aiVendors = [], selfReview = false) {
   if (!order.length) throw new Error(noReviewerReason(available));
   const errors = [];
   for (const vendor of order) {
+    // Outside the try: a selection bug must abort, not fall back. The one
+    // exception is chooseReviewer's flagged same-vendor case (exactly one key).
+    if (!selfReview) assertReviewerNotAuthor(vendor, aiVendors);
     try {
       const { model, review: r } = await callVendor(vendor, config, prompt);
       return { vendor, model, review: r, errors };
@@ -402,7 +498,7 @@ export async function review(order, config, prompt, available = []) {
 
 export function findStickyComment(comments) {
   for (const c of comments || []) {
-    if (typeof c?.body === 'string' && c.body.includes(STICKY_MARKER)) return c;
+    if (c?.user?.login === STICKY_AUTHOR && typeof c.body === 'string' && c.body.includes(STICKY_MARKER)) return c;
   }
   return null;
 }
@@ -415,13 +511,14 @@ const fence = (s) => '```\n' + String(s).replace(/```/g, '` ` `') + '\n```';
  * the least severe go first) and a note says how many were shown; the full
  * JSON is in the workflow log under the "cross-model review JSON" group.
  */
-export function renderComment({ reviewer, authors, findings, wouldDoDifferently, verdict, note }) {
+export function renderComment({ reviewer, authors, findings, wouldDoDifferently, verdict, note, overrideHead }) {
   const ordered = Array.isArray(findings)
     ? SEVERITIES.flatMap((sev) => findings.filter((f) => f.severity === sev))
     : null;
   const render = (shown) => {
-    const lines = [STICKY_MARKER, '## Cross-model review', ''];
-    lines.push(`**Verdict:** ${verdict.pass ? 'PASS' : 'FAIL'}: ${verdict.reason}`);
+    const lines = [STICKY_MARKER, ...(overrideHead ? [`<!-- review-override-head: ${overrideHead} -->`] : []), '## Cross-model review', ''];
+    const head = verdict.wouldFail && verdict.pass ? 'ADVISORY (would FAIL)' : verdict.pass ? 'PASS' : 'FAIL';
+    lines.push(`**Verdict:** ${head}: ${verdict.reason}`);
     if (verdict.advisory) lines.push('', '_Advisory mode: this review does not block the merge._');
     const authorText = authors == null ? 'unknown (the run failed first)' : authors.length ? authors.join(', ') : 'none (no commits)';
     lines.push(`**Author vendors:** ${authorText}`);
@@ -495,14 +592,18 @@ async function gh(pathname, { method = 'GET', body, timeoutMs }) {
   return text ? JSON.parse(text) : null;
 }
 
-async function upsertComment(repo, prNumber, body, timeoutMs) {
+async function listComments(repo, prNumber, timeoutMs) {
   const all = [];
   for (let page = 1; page <= 10; page += 1) {
     const batch = await gh(`/repos/${repo}/issues/${prNumber}/comments?per_page=100&page=${page}`, { timeoutMs });
     all.push(...batch);
     if (batch.length < 100) break;
   }
-  const existing = findStickyComment(all);
+  return all;
+}
+
+async function upsertComment(repo, prNumber, body, timeoutMs) {
+  const existing = findStickyComment(await listComments(repo, prNumber, timeoutMs));
   if (existing) {
     await gh(`/repos/${repo}/issues/comments/${existing.id}`, { method: 'PATCH', body: { body }, timeoutMs });
     return { action: 'updated', id: existing.id };
@@ -526,7 +627,7 @@ function writeSummary(text) {
  */
 export function renderSummary({ verdict, authors, reviewerUsed, note }) {
   const label = verdict.advisory
-    ? `ADVISORY (would ${verdict.blocking > 0 ? 'FAIL' : 'PASS'}): ${verdict.reason}`
+    ? `ADVISORY (would ${verdict.blocking > 0 || verdict.wouldFail ? 'FAIL' : 'PASS'}): ${verdict.reason}`
     : `${verdict.pass ? 'PASS' : 'FAIL'}: ${verdict.reason}`;
   const advisoryNote = verdict.advisory ? '\n\n_Advisory mode: this review does not block the merge._' : '';
   return `## Cross-model review\n\n${label}${advisoryNote}\n\nAuthors: ${authors.join(', ') || 'none'}. Reviewer: ${reviewerUsed ? `${reviewerUsed.vendor} (${reviewerUsed.model})` : 'none'}.${note ? `\n\n${note}` : ''}`;
@@ -534,15 +635,20 @@ export function renderSummary({ verdict, authors, reviewerUsed, note }) {
 
 // ── main ──────────────────────────────────────────────────────────────────
 
-function git(args) {
-  return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function git(args, stdio) {
+  return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio });
+}
+
+function baseConfig(args) {
+  return resolveConfig({ configPath: args.config, base: args.base, show: (spec) => git(['show', spec], ['ignore', 'pipe', 'ignore']) });
 }
 
 export function parseArgs(argv) {
-  const out = { dryRun: false, base: 'origin/staging', advisory: false, config: null };
+  const out = { dryRun: false, base: 'origin/staging', advisory: false, config: null, failClosed: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--dry-run') out.dryRun = true;
     else if (argv[i] === '--advisory') out.advisory = true;
+    else if (argv[i] === '--fail-closed') out.failClosed = true;
     else if (argv[i] === '--base') out.base = argv[++i];
     else if (argv[i] === '--config') {
       out.config = argv[++i];
@@ -568,11 +674,11 @@ export function parseLabels(raw) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const config = loadConfig(args.config || undefined);
+  const { config, source: configSource } = baseConfig(args);
   const env = process.env;
   const event = env.EVENT_NAME || '';
   const actor = env.ACTOR || 'unknown';
-  const labels = parseLabels(env.PR_LABELS);
+  let labels = parseLabels(env.PR_LABELS);
 
   const log = git(['log', `--format=%ae%n%(trailers:key=Co-Authored-By,valueonly)`, `${args.base}..HEAD`]);
   const { authors, ai } = detectAuthorVendors(log, config);
@@ -584,8 +690,10 @@ async function main() {
   // rewrite the standard it is graded against.
   const rules = git(['show', `${args.base}:CLAUDE.md`]);
   const prompt = buildPrompt({ rules, title: env.PR_TITLE || '(no title)', body: env.PR_BODY || '', diff });
+  const gateFor = () => authorshipVerdict({ ai, config, failClosed: args.failClosed, labels, event, actor, advisory: args.advisory });
 
   if (args.dryRun) {
+    const gate = gateFor();
     console.log(`base:            ${args.base}`);
     console.log(`author vendors:  ${authors.join(', ') || '(none)'}`);
     console.log(`ai vendors:      ${ai.join(', ') || '(none)'}`);
@@ -596,13 +704,65 @@ async function main() {
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
     console.log(`prompt length:   system ${prompt.system.length} chars, user ${prompt.user.length} chars`);
     console.log(`labels:          ${labels.join(', ') || '(none)'}`);
+    if (args.config) console.log(`config:          ${configSource}`);
+    if (args.failClosed) console.log(`fail-closed:     ${gate ? gate.reason : 'AI author detected, review runs'}`);
     console.log('dry run: no network calls made');
     return 0;
   }
 
   const target = commentTarget(env);
-  const finish = async ({ reviewerUsed, findings, wouldDoDifferently, verdict, note }) => {
-    const body = renderComment({ reviewer: reviewerUsed, authors, findings, wouldDoDifferently, verdict, note });
+  // fail-closed only (S-F14-2): one override covers one head, and only an
+  // allowlisted login's label counts (empty allowlist: none). Otherwise the
+  // run goes on as if the label were absent; overrideNote says why. An
+  // honoured override records its head in the sticky comment (overrideHead).
+  let overrideNote = '';
+  let overrideHead;
+  if (args.failClosed && hasOverride(labels)) {
+    const issue = `/repos/${target.repo}/issues/${target.prNumber}`;
+    const allowlist = parseAllowlist(env.OVERRIDE_ALLOWLIST);
+    if (shouldRemoveOverride({ failClosed: true, event, labels })) {
+      // A GITHUB_TOKEN label change starts no new workflow run.
+      await gh(`${issue}/labels/${encodeURIComponent(labels.find(isOverride))}`, { method: 'DELETE', timeoutMs: config.timeouts.githubMs });
+      labels = withoutOverride(labels);
+      overrideNote = `The \`${OVERRIDE_LABEL}\` label was removed: it covered the previous head only (fail-closed). Re-apply it to override this head.`;
+    } else if (!allowlist.length) {
+      labels = withoutOverride(labels);
+      overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: override-allowlist is empty, so fail-closed honours no override.`;
+    } else {
+      // shortcut: reads the first 1,000 events (oldest first); a full page 10
+      // may hide a newer labeler, so the labeler is unknown and the override
+      // fails closed. Switch to the timeline API if a PR hits that.
+      const events = [];
+      let full = false;
+      for (let page = 1; page <= 10; page += 1) {
+        const batch = await gh(`${issue}/events?per_page=100&page=${page}`, { timeoutMs: config.timeouts.githubMs });
+        events.push(...batch);
+        if (batch.length < 100) break;
+        full = page === 10;
+      }
+      const labeler = full ? null : lastLabeler(events);
+      const head = git(['log', '-1', '--format=%H', 'HEAD']).trim();
+      if (full) {
+        labels = withoutOverride(labels);
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: the PR has more than 1,000 issue events, so who applied it cannot be read (fail-closed).`;
+      } else if (!overrideHonoured({ failClosed: true, allowlist, labeler })) {
+        labels = withoutOverride(labels);
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label was applied by @${labeler || 'unknown'}, who is not in override-allowlist; it is ignored.`;
+      } else if (!overrideBound({ recorded: recordedOverrideHead(findStickyComment(await listComments(target.repo, target.prNumber, config.timeouts.githubMs))?.body), head, event })) {
+        labels = withoutOverride(labels);
+        // A non-head value: a later run for another label cannot revive it.
+        overrideHead = 'stale';
+        overrideNote = `The \`${OVERRIDE_LABEL}\` label is ignored: it was not applied at the current head ${head.slice(0, 7)} (fail-closed). Remove and re-apply it to override this head.`;
+      } else {
+        overrideHead = head;
+      }
+    }
+  }
+  const gate = gateFor();
+
+  const finish = async ({ reviewerUsed, findings, wouldDoDifferently, verdict, note: runNote }) => {
+    const note = [overrideNote, runNote].filter(Boolean).join('\n\n');
+    const body = renderComment({ reviewer: reviewerUsed, authors, findings, wouldDoDifferently, verdict, note, overrideHead });
     const result = await upsertComment(target.repo, target.prNumber, body, config.timeouts.githubMs);
     console.log(`sticky comment ${result.action} (id ${result.id})`);
     writeSummary(renderSummary({ verdict, authors, reviewerUsed, note }));
@@ -614,6 +774,13 @@ async function main() {
   if (event === 'labeled' && hasOverride(labels)) {
     const verdict = evaluateVerdict({ findings: null, labels, event, actor, advisory: args.advisory });
     return finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict, note: 'Model call skipped: the override label was added.' });
+  }
+
+  if (gate) {
+    const note = gate.overridden ? 'No AI vendor detected in the commits; no model call. Passing only because of the override label.' : UNKNOWN_AUTHOR_FIX;
+    const code = await finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict: gate, note });
+    if (!gate.overridden) console.error(gate.reason);
+    return code;
   }
 
   if (!size.ok) {
@@ -633,7 +800,7 @@ async function main() {
   }
 
   console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes`);
-  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, available);
+  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, available, ai, reviewer.selfReview);
   // The full review always lands in the log; the comment may be truncated.
   console.log('::group::cross-model review JSON');
   console.log(JSON.stringify({ vendor, model, ...r }, null, 2));
@@ -674,8 +841,7 @@ async function reportFailure(err) {
   if (process.argv.includes('--dry-run')) return advisory ? 0 : 1;
   try {
     const target = commentTarget(process.env);
-    const args = parseArgs(process.argv.slice(2));
-    const config = loadConfig(args.config || undefined);
+    const { config } = baseConfig(parseArgs(process.argv.slice(2)));
     const body = renderComment({
       reviewer: null, authors: null, findings: null, wouldDoDifferently: '',
       verdict: { pass: advisory, blocking: 0, overridden: false, skipModel: true, reason: 'the review did not run', advisory },
