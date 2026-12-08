@@ -19,6 +19,7 @@ on:
       migrations-dir:    { type: string, default: supabase/migrations }
       rls-check-command: { type: string, default: '' }
     secrets:
+      # app-id / app-private-key: unused since 1.4.0; kept so existing callers stay valid.
       app-id:          { required: false }
       app-private-key: { required: false }
 
@@ -117,25 +118,12 @@ jobs:
         run: echo "has-migrations is false; nothing to check"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: inputs.has-migrations
-      # forge-ci is private: the caller's GITHUB_TOKEN cannot read it, so an
-      # app token scoped to this one repo, read-only, fetches the scripts.
-      - name: Mint a read-only token for forge-ci
-        id: forge-ci-token
-        if: inputs.has-migrations
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.app-id }}
-          private-key: ${{ secrets.app-private-key }}
-          owner: NetNerd-Ventures
-          repositories: forge-ci
-          permission-contents: read
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: inputs.has-migrations
         with:
           repository: NetNerd-Ventures/forge-ci
           ref: ${{ inputs.forge-ci-ref }}
           path: .forge-ci
-          token: ${{ steps.forge-ci-token.outputs.token }}
           persist-credentials: false
       # setup-node v5 turns on package-manager caching by itself when
       # package.json has `packageManager`, and for pnpm that runs
