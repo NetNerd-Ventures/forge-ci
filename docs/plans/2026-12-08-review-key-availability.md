@@ -36,7 +36,7 @@
 **Interfaces:**
 - Produces: `chooseReviewer(aiVendors: string[], config, available: string[] = VENDORS) -> { primary: string|null, order: string[], selfReview: boolean }`, and `availableVendors(env) -> string[]` (vendors whose `KEY_ENV` var is non-empty, in `VENDORS` order).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Existing assertions gain `selfReview: false` and keep their orders (default `available` = all three). New:
 ```js
@@ -49,22 +49,22 @@ eq(availableVendors({ ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: '', XAI_API_KEY: '
 ```
 The invariant loop ("no author vendor ever appears in the order") is kept for the default `available` only.
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `node test/_test-cross-model-review.cjs`
 Expected: FAIL on the new assertions (`availableVendors` is not exported; `selfReview` missing).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `chooseReviewer`, compute the existing order, then `order.filter(v => available.includes(v))`. If empty, `order = aiVendors.filter(v => available.includes(v))` with `selfReview = order.length > 0`. `primary = order[0] ?? null`. Keep the config guard on `fallback` including itself.
 In `main()`: `const available = availableVendors(process.env)`. Dry run prints `available keys:` and `same-vendor review: yes|no`. When `order` is empty, throw `no review API key is set (ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY); a missing review is not a clean review`. That reaches `reportFailure` like every other failed run. When `selfReview`, prepend to `note`: `Same-vendor review: <vendor> wrote this change and is the only vendor with a key configured. Add another vendor's key for an independent review.` Update the header comment's selection rules.
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 Run: `node test/_test-cross-model-review.cjs && bash test/run.sh`
 Expected: all pass, 0 failed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 `feat: review with the vendors whose keys are set; same-vendor only when no other key`
 
@@ -73,15 +73,15 @@ Expected: all pass, 0 failed.
 **Files:**
 - Modify: `README.md` (cross-model-review input table and org-secrets list), `.github/workflows/cross-model-review.yml` (header comment), `CHANGELOG.md` (Unreleased), `brain/STATE.md`
 
-- [ ] **Step 1:** README: the three keys are each optional, at least one is needed; describe the selection rule in one paragraph (independent vendor first, same-vendor only when it holds the only key, no key fails).
-- [ ] **Step 2:** Workflow header comment: same rule, one line.
-- [ ] **Step 3:** CHANGELOG `## Unreleased` entry; STATE line for this branch.
-- [ ] **Step 4: Gate**
+- [x] **Step 1:** README: the three keys are each optional, at least one is needed; describe the selection rule in one paragraph (independent vendor first, same-vendor only when it holds the only key, no key fails).
+- [x] **Step 2:** Workflow header comment: same rule, one line.
+- [x] **Step 3:** CHANGELOG `## Unreleased` entry; STATE line for this branch.
+- [x] **Step 4: Gate**
 
 Run: `bash test/run.sh && actionlint && shellcheck scripts/*.sh test/*.sh`
 Expected: 0 failed; no actionlint or shellcheck output.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 `docs: review keys are optional; selection rule by configured keys`
 

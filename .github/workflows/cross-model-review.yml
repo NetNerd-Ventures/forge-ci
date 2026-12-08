@@ -7,8 +7,9 @@ name: cross-model-review
 #
 # Who reviews whom (scripts/cross-model-review.mjs, config in
 # scripts/cross-model-review.config.json, or a consumer override passed via
-# `config-path`): the vendor that wrote the code is never the one that
-# grades it.
+# `config-path`): a vendor that did not write the code grades it. Only
+# vendors whose key is passed are asked; when only author vendors have keys,
+# the author reviews its own change and the comment says so. No key fails.
 #
 # merge_group: the PR was already reviewed at PR level and the queue build
 # has no PR context, so the job reports a pass without checking out or

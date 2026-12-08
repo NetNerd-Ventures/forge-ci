@@ -16,6 +16,11 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
+- `wip/review-key-availability`: review uses the vendors whose keys are set; same-vendor
+  review only when no other vendor has a key (Andy, 2026-12-08; plan
+  `docs/plans/2026-12-08-review-key-availability.md`). Conflicts with #14 in
+  `scripts/cross-model-review.mjs`; rebase whichever merges second.
+
 - `wip/review-model-gpt-6.1-sol`: OpenAI reviewer model `gpt-6-astra` -> `gpt-6.1-sol`
   (Andy, 2026-10-27; id from developers.openai.com/api/docs/models). Draft.
 - [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
