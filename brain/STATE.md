@@ -5,24 +5,22 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (public-release prep)
+**Last pruned:** 2026-12-08 (#7, #9 closed; #12 released as v1.3.3; #15 merged; public-release work)
 
 ## Current state
 
-- `main` at `21ae0bd` (#11). `v1` = `v1.3.2` = `21ae0bd`.
-- Cross-model review's OpenAI reviewer fails on consumers: HTTP 403 `does not have access to
-  model gpt-6-astra` (Foundry run 40537879681, 2026-10-27). xAI also 403s (credits/spend
-  limit), so Claude-authored PRs have no working reviewer.
+- `main` at `048733a` (#12). `v1` = `v1.3.3` = `048733a`.
+- Going public (Andy, 2026-12-08): audit done; MIT license + example.com fixtures in
+  [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15). Repo still private.
 
 ## In flight
 
-- `wip/public-release-prep`: MIT license, example.com test fixtures, ahead of flipping the repo public (Andy, 2026-12-08). Then: drop the forge-ci-app token requirement for checkout and rewrite README "Why this repo is private". Draft.
-- `wip/review-model-gpt-6.1-sol`: OpenAI reviewer model `gpt-6-astra` -> `gpt-6.1-sol`
-  (Andy, 2026-10-27; id from developers.openai.com/api/docs/models). Draft.
-- [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
-  Ponytail and Forge plugin settings (draft).
-- [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7) — AI review as
-  the default review + deploy-gate pattern (draft).
+- `wip/public-checkout` (plan `docs/plans/2026-12-08-public-checkout.md`): the four
+  `.forge-ci/` checkouts use the caller's `GITHUB_TOKEN`, no App token; README "Public
+  repo, any organization". Proposed 1.4.0. Merge and move `v1` only **after** the repo is
+  public, or NetNerd callers' drift/review/migrate/deploy-status checkouts fail.
+- [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
+  cross-model review (CMD-016, v1.3.4 proposed). Draft.
 
 ## Closed (checked via `gh pr view`)
 
@@ -40,6 +38,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11) — merged 2026-10-20
   16:41 UTC (`21ae0bd`), released as `v1.3.2`.
 
+- [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7), [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — closed
+  unmerged 2026-12-08 (stale; plugins are on at user scope). [#12] merged, released `v1.3.3`.
+
 ## Open tasks
 
 - `scripts/cross-model-review.mjs` reads only `<base>:CLAUDE.md` as project rules. Repos
@@ -49,6 +50,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: merge go for the Sol PR, then cut `v1.3.3` and move `v1` so callers pick it up.
-  Confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
+- Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
+  tag `v1.4.0`, move `v1`.
 - Andy: xAI credits / spending limit for the review key.

@@ -11,18 +11,23 @@ harness that lints and unit-tests everything before every push. Consumers
 consumer's secrets or data except through the inputs/secrets a consumer
 explicitly passes.
 
-## Why this repo is private, and what that costs callers
+## Public repo, any organization
 
-This repo is private, with Actions access set to `organization` so any
-`NetNerd-Ventures` repo can `uses:` its workflows. That setting covers the
-`uses:` line only. Four workflows also check this repo out into `.forge-ci/`
-to run its scripts, and the caller's `GITHUB_TOKEN` cannot read a private
-repo. Those jobs therefore mint a token from the `forge-ci-app` GitHub App,
-scoped to `forge-ci` alone with `contents: read`, and check out with it.
-`gates.yml`, `cross-model-review.yml` and `deploy-status.yml` take the app
-credentials as `app-id` / `app-private-key` secrets; `migrate.yml` reads
-`FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY` through `secrets: inherit`.
-The app must stay installed on this repo (it is installed org-wide).
+This repo is public (MIT). Any repo, in any organization, can `uses:` its
+workflows at a tag. Four workflows (`gates.yml`'s drift job,
+`cross-model-review.yml`, `migrate.yml`, `deploy-status.yml`) also check this
+repo out into `.forge-ci/` to run its scripts; since 1.4.0 they do that with
+the caller's own `GITHUB_TOKEN`, which can read a public repo, so they need
+no GitHub App.
+
+A GitHub App is needed only by `open-pr.yml` (PRs it opens must trigger
+gates, which `GITHUB_TOKEN`-opened PRs do not) and `promote.yml` (the
+promote PR's author). The consumer's organization creates and installs its
+own App and stores its credentials as that org's `FORGE_CI_APP_ID` /
+`FORGE_CI_APP_PRIVATE_KEY` secrets.
+
+If this repo ever goes private again, the four checkouts need an App token
+again (see the 1.3.x workflows).
 
 ## The `forge-ci-ref` rule
 
@@ -122,8 +127,8 @@ gitleaks and actionlint as named jobs/steps that produce the
 
 | Secret | Required |
 |---|---|
-| `app-id` | no, but the forge-ci checkout fails without it |
-| `app-private-key` | no, but the forge-ci checkout fails without it |
+| `app-id` | no; unused since 1.4.0 (kept so existing callers stay valid) |
+| `app-private-key` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 
 ### `open-pr.yml`
 
@@ -172,8 +177,8 @@ comment from a vendor that did not write the change.
 | `anthropic-api-key` | no |
 | `openai-api-key` | no |
 | `xai-api-key` | no |
-| `app-id` | no, but the forge-ci checkout fails without it |
-| `app-private-key` | no, but the forge-ci checkout fails without it |
+| `app-id` | no; unused since 1.4.0 (kept so existing callers stay valid) |
+| `app-private-key` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 
 ### `migrate.yml`
 
@@ -195,8 +200,8 @@ matching the branch (`staging-db` for the integration branch,
 | `bootstrap` | boolean | `false` | no |
 
 No `secrets:` in the workflow_call block; caller must use `secrets:
-inherit`, which also supplies `FORGE_CI_APP_ID` / `FORGE_CI_APP_PRIVATE_KEY`
-for the forge-ci checkout.
+inherit` (for `DATABASE_URL`). Since 1.4.0 it reads no `FORGE_CI_APP_*`
+secret.
 
 **First run on an adopted database.** A database that already has every
 table the migrations directory describes — adopted from an existing
@@ -240,8 +245,8 @@ comma-separated list of path prefixes that project's deploy depends on).
 | Secret | Required |
 | --- | --- |
 | `vercel-token` | yes |
-| `app-id` | no, but the forge-ci checkout fails without it |
-| `app-private-key` | no, but the forge-ci checkout fails without it |
+| `app-id` | no; unused since 1.4.0 (kept so existing callers stay valid) |
+| `app-private-key` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 
 ### `promote.yml`
 
@@ -309,13 +314,12 @@ without calling `gh`.
 
 ## Secrets
 
-Org-level secrets (`gh secret set <NAME> --org NetNerd-Ventures --visibility
+Org-level secrets, in the consumer's own organization (`gh secret set <NAME> --org <org> --visibility
 selected --repos <list>`), names only — values are never read or written by
 anything in this repo:
 
-- `FORGE_CI_APP_ID`
-- `FORGE_CI_APP_PRIVATE_KEY` (also used by every workflow that checks out
-  this private repo; see "Why this repo is private")
+- `FORGE_CI_APP_ID` (used by `open-pr.yml` and `promote.yml` only)
+- `FORGE_CI_APP_PRIVATE_KEY` (same)
 - `FORGE_REVIEW_OPENAI_API_KEY`
 - `FORGE_REVIEW_XAI_API_KEY`
 - `FORGE_REVIEW_ANTHROPIC_API_KEY`
@@ -333,7 +337,7 @@ Per-repo secrets, set directly on the consumer repo:
 ### Rotation
 
 ```bash
-gh secret set <NAME> --org NetNerd-Ventures --visibility selected --repos <list>
+gh secret set <NAME> --org <org> --visibility selected --repos <list>
 ```
 
 Before rotating an org secret, check whether any consumer overrides it with
