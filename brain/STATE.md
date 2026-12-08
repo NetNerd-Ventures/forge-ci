@@ -5,22 +5,22 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (#7, #9 closed; #12 released as v1.3.3; #15 merged; public-release work)
+**Last pruned:** 2026-12-08 (#15, #16, #17 merged; 1.4.0 release; repo public)
 
 ## Current state
 
-- `main` at `048733a` (#12). `v1` = `v1.3.3` = `048733a`.
-- Going public (Andy, 2026-12-08): audit done; MIT license + example.com fixtures in
-  [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15). Repo still private.
+- Public since 2026-12-08 (wiki off), MIT. Any GitHub organization can call the workflows;
+  checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
+- 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
+  review only with exactly one key). `v1` moves to `v1.4.0` once this release PR merges
+  (Andy tags; the agent guard blocks tag moves).
 
 ## In flight
 
-- `wip/review-key-availability`: review uses the vendors whose keys are set; same-vendor
-  review only with exactly one key (Andy, 2026-12-08; plan
-  `docs/plans/2026-12-08-review-key-availability.md`). Conflicts with #14 in
-  `scripts/cross-model-review.mjs`; rebase whichever merges second.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
-  cross-model review (CMD-016, v1.3.4 proposed). Draft.
+  cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
+  `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
+  of `main` before it can land.
 
 ## Closed (checked via `gh pr view`)
 
@@ -40,6 +40,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 - [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7), [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — closed
   unmerged 2026-12-08 (stale; plugins are on at user scope). [#12] merged, released `v1.3.3`.
+- [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15), [#17](https://github.com/NetNerd-Ventures/forge-ci/pull/17),
+  [#16](https://github.com/NetNerd-Ventures/forge-ci/pull/16) — merged 2026-12-08, released as `v1.4.0`.
 
 ## Open tasks
 
