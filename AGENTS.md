@@ -42,7 +42,7 @@ Guaranteed minimum:
 - **Superpowers** (obra/superpowers) — Claude: `superpowers@claude-plugins-official`;
   Codex: `superpowers@superpowers-dev`
 - **Ponytail** (DietrichGebert/ponytail) — `ponytail@ponytail`, default `full` mode
-- **Forge** (Andy's Claude plugin `forge@andybass-forge`, repo andybass/forge: `/catchup`,
+- **Forge** (Andy's Claude plugin `forge@netnerd-forge`, repo NetNerd-Ventures/forge: `/catchup`,
   `/wrap`, project-brain)
 
 ## Commands
