@@ -5,15 +5,15 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-02 (CMD-016 round 4: event cap fails closed; override bound to head SHA)
+**Last pruned:** 2026-12-08 (#15, #16, #17 merged; 1.4.0 release; repo public)
 
 ## Current state
 
-- `main` at `048733a` (#12). `v1` = `v1.3.3` = `048733a` (checked 2026-12-02).
-- Cross-model review models (config at `v1`): `claude-opus-5`, `gpt-6.1-sol`, `grok-4.6`.
-  v1.3.3 replaced `gpt-6-astra` (403 on Foundry run 40537879681); consumer access to
-  `gpt-6.1-sol` is not yet confirmed by a live run. xAI last 403'd on credits/spend limit,
-  so a Claude-authored PR may still have no working reviewer.
+- Public since 2026-12-08 (wiki off), MIT. Any GitHub organization can call the workflows;
+  checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
+- 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
+  review only with exactly one key). `v1` moves to `v1.4.0` once this release PR merges
+  (Andy tags; the agent guard blocks tag moves).
 
 ## In flight
 
@@ -27,14 +27,12 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   ignores the allowlist (v1.3.3). Sticky-author check stays always on. Round 4 (fail-closed
   only): a full 10th events page = labeler unknown, no override; an honoured override records
   its head SHA in the sticky comment and counts only at that head. S-F14-4 (`config-path` from
-  base, silent fallback to the default when missing) is an accepted always-on change. Draft PR #14; CHANGELOG `1.3.4` proposed, not
+  base, silent fallback to the default when missing) is an accepted always-on change. Draft PR #14; CHANGELOG `1.4.1` proposed, not
   released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
   Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
-  words naming forge-ci to merge, tag `v1.3.4` and move `v1`. Overlaps draft #7 (script + test).
-- [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,
-  Ponytail and Forge plugin settings (draft).
-- [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7) — AI review as
-  the default review + deploy-gate pattern (draft).
+  words naming forge-ci to merge, tag `v1.4.1` and move `v1`. Overlaps draft #7 (script + test).
+  Merged `main` (1.4.0) 2026-12-08: the not-an-author assertion skips the one-key
+  same-vendor review; "flag off = v1.3.3" now means flag off = v1.4.0.
 
 ## Closed (checked via `gh pr view`)
 
@@ -51,8 +49,11 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   12:10 PM ET by Andy (`68c0667`).
 - [#11](https://github.com/NetNerd-Ventures/forge-ci/pull/11) — merged 2026-10-20
   16:41 UTC (`21ae0bd`), released as `v1.3.2`.
-- [#12](https://github.com/NetNerd-Ventures/forge-ci/pull/12) — merged 2026-10-27
-  17:00 UTC (`048733a`), released as `v1.3.3` (OpenAI reviewer `gpt-6.1-sol`).
+
+- [#7](https://github.com/NetNerd-Ventures/forge-ci/pull/7), [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — closed
+  unmerged 2026-12-08 (stale; plugins are on at user scope). [#12] merged, released `v1.3.3`.
+- [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15), [#17](https://github.com/NetNerd-Ventures/forge-ci/pull/17),
+  [#16](https://github.com/NetNerd-Ventures/forge-ci/pull/16) — merged 2026-12-08, released as `v1.4.0`.
 
 ## Open tasks
 
@@ -63,6 +64,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: release words for the CMD-016 PR (merge, tag `v1.3.4`, move `v1`). Nothing is tagged yet.
+- Andy: release words for #14 (merge, tag `v1.4.1`, move `v1`). Nothing is tagged yet.
 - Andy: confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` access.
 - Andy: xAI credits / spending limit for the review key.

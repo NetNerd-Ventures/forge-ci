@@ -41,18 +41,22 @@ const throws = (fn, re, label) => {
   }
 };
 
-const CLAUDE = 'ajbass@gmail.com\nClaude Opus 5 (1M context) <noreply@anthropic.com>\n';
-const CLAUDE_OLD = 'dlolli@gmail.com\nClaude Opus 5 <noreply@anthropic.com>\n';
-const CODEX = 'ajbass@gmail.com\nCodex <codex@openai.com>\n';
-const CODEX_UPPER = 'ajbass@gmail.com\nCodex <CODEX@OpenAI.com>\n';
-const HUMAN = 'ajbass@gmail.com\n\n';
-const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
+const CLAUDE = 'dev@example.com\nClaude Opus 5 (1M context) <noreply@anthropic.com>\n';
+const CLAUDE_OLD = 'other-dev@example.com\nClaude Opus 5 <noreply@anthropic.com>\n';
+const CODEX = 'dev@example.com\nCodex <codex@openai.com>\n';
+const CODEX_UPPER = 'dev@example.com\nCodex <CODEX@OpenAI.com>\n';
+const HUMAN = 'dev@example.com\n\n';
+const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
 
 (async () => {
   const mod = await import(pathToFileURL(SCRIPT).href);
   const {
     detectAuthorVendors,
     chooseReviewer,
+    availableVendors,
+    noReviewerReason,
+    noReviewerOutcome,
+    review,
     checkDiffSize,
     DIFF_TOO_LARGE,
     evaluateVerdict,
@@ -73,7 +77,6 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     UNKNOWN_AUTHOR,
     authorshipVerdict,
     assertReviewerNotAuthor,
-    review,
     resolveConfig,
     parseAllowlist,
     lastLabeler,
@@ -119,13 +122,13 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
 
   // ── reviewer selection and fallback order ───────────────────────────────
 
-  eq(chooseReviewer(['anthropic'], config), { primary: 'openai', order: ['openai', 'xai'] },
+  eq(chooseReviewer(['anthropic'], config), { primary: 'openai', order: ['openai', 'xai'], selfReview: false },
     'Anthropic-authored: OpenAI reviews, xAI is the fallback, Anthropic is never asked');
-  eq(chooseReviewer(['openai'], config), { primary: 'anthropic', order: ['anthropic', 'xai'] },
+  eq(chooseReviewer(['openai'], config), { primary: 'anthropic', order: ['anthropic', 'xai'], selfReview: false },
     'OpenAI-authored: Anthropic reviews, xAI is the fallback, OpenAI is never asked');
-  eq(chooseReviewer(['anthropic', 'openai'], config), { primary: 'xai', order: ['xai'] },
+  eq(chooseReviewer(['anthropic', 'openai'], config), { primary: 'xai', order: ['xai'], selfReview: false },
     'mixed: xAI reviews and there is NO fallback, both other vendors wrote the code');
-  eq(chooseReviewer([], config), { primary: 'xai', order: ['xai', 'openai', 'anthropic'] },
+  eq(chooseReviewer([], config), { primary: 'xai', order: ['xai', 'openai', 'anthropic'], selfReview: false },
     'human-only: xAI reviews, both others can stand in');
   for (const ai of [['anthropic'], ['openai'], ['anthropic', 'openai'], []]) {
     const { order } = chooseReviewer(ai, config);
@@ -134,6 +137,46 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
   }
   throws(() => chooseReviewer(['anthropic'], { ...config, fallback: { ...config.fallback, openai: ['openai'] } }),
     /fallback/i, 'a config whose fallback names the reviewer itself is rejected, not silently deduped away');
+
+  // Only vendors with a key set are asked. An independent vendor is preferred;
+  // the authoring vendor reviews only when no other vendor has a key.
+  eq(chooseReviewer(['anthropic'], config, ['anthropic', 'xai']), { primary: 'xai', order: ['xai'], selfReview: false },
+    'two keys: the non-author key reviews, the author is not a fallback');
+  eq(chooseReviewer(['anthropic'], config, ['anthropic']), { primary: 'anthropic', order: ['anthropic'], selfReview: true },
+    'one key, held by the author: same-vendor review');
+  eq(chooseReviewer(['anthropic', 'openai'], config, ['anthropic', 'openai']), { primary: null, order: [], selfReview: false },
+    'two keys, both claimed as authors: no reviewer (self-review needs exactly one key)');
+  eq(chooseReviewer(['anthropic', 'xai'], config, ['anthropic', 'xai']), { primary: null, order: [], selfReview: false },
+    'trailers claiming every configured vendor cannot turn a failure into a same-vendor review');
+  eq(chooseReviewer([], config, ['openai']), { primary: 'openai', order: ['openai'], selfReview: false },
+    'human-only, one key: that vendor reviews and it is not a self-review');
+  eq(chooseReviewer(['anthropic'], config, []), { primary: null, order: [], selfReview: false },
+    'no keys: nobody to ask');
+  eq(availableVendors({ ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: '', XAI_API_KEY: 'y' }), ['anthropic', 'xai'],
+    'an empty key env var is not a key');
+  eq(availableVendors({}), [], 'no key env vars: no vendors');
+  eq(/no review API key is set \(ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY\)/.test(noReviewerReason([])), true,
+    'no reviewer, no keys: names the three key env vars');
+  eq(/every vendor with a key \(anthropic, xai\) is an author of this change/.test(noReviewerReason(['anthropic', 'xai'])), true,
+    'no reviewer, keys present: says every keyed vendor is an author');
+  {
+    const out = noReviewerOutcome({ available: ['anthropic', 'openai'], labels: [OVERRIDE_LABEL], event: 'synchronize', actor: 'maint' });
+    eq([out.verdict.pass, out.verdict.overridden, /every vendor with a key/.test(out.note)], [true, true, true],
+      'no reviewer + override label: passes on a later push too, not only on the labeled event');
+    throws(() => noReviewerOutcome({ available: ['anthropic', 'openai'], labels: [], event: 'synchronize', actor: 'x' }),
+      /every vendor with a key \(anthropic, openai\)/, 'no reviewer, no label: fails with the reason');
+    throws(() => noReviewerOutcome({ available: [], labels: [], event: 'opened', actor: 'x' }),
+      /no review API key is set/, 'no key, no label: fails naming the key env vars');
+    eq(noReviewerOutcome({ available: [], labels: [], event: 'opened', actor: 'x', advisory: true }).verdict.pass, true,
+      'no reviewer in advisory mode: reported, not blocking');
+  }
+  try {
+    await review([], config, { system: '', user: '' });
+    fail.push('review with no vendors\n      expected a rejection, got none');
+  } catch (err) {
+    eq(/no review API key is set \(ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY\)/.test(err.message), true,
+      'review with no vendors fails and names the three key env vars');
+  }
 
   // ── diff cap ────────────────────────────────────────────────────────────
 
@@ -382,7 +425,8 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     const detected = detectAuthorVendors(log, config);
     eq(detected, expDetect, `golden ${name}: detection equals v1.3.3`);
     const reviewer = chooseReviewer(detected.ai, config);
-    eq(reviewer, expReviewer, `golden ${name}: reviewer and fallback order equal v1.3.3`);
+    eq({ primary: reviewer.primary, order: reviewer.order }, expReviewer, `golden ${name}: reviewer and fallback order equal v1.3.3`);
+    eq(reviewer.selfReview, false, `golden ${name}: with every key set it is never a same-vendor review`);
     eq(reviewer.order.some((v) => detected.ai.includes(v)), false, `golden ${name}: no reviewer or fallback is a detected author`);
     for (const v of reviewer.order) assertReviewerNotAuthor(v, detected.ai);
     pass++;
@@ -423,10 +467,23 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     // swallowed as a vendor failure that falls back to the next vendor.
     let err = null;
     try {
-      await review(['anthropic', 'xai'], config, { system: 's', user: 'u' }, ['anthropic']);
+      await review(['anthropic', 'xai'], config, { system: 's', user: 'u' }, ['anthropic', 'xai'], ['anthropic']);
     } catch (e) { err = e; }
     eq(/author/i.test(String(err && err.message)) && !/every eligible reviewer failed/.test(String(err && err.message)), true,
       'runtime assertion: a forced bad order throws from the vendor loop, no fallback');
+  }
+  {
+    // The flagged one-key same-vendor review (1.4.0) passes the assertion: it
+    // reaches the vendor call, which fails here only because no key is set.
+    const saved = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    let err = null;
+    try {
+      await review(['anthropic'], config, { system: 's', user: 'u' }, ['anthropic'], ['anthropic'], true);
+    } catch (e) { err = e; }
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
+    eq(/ANTHROPIC_API_KEY is not set/.test(String(err && err.message)) && !/detected author/.test(String(err && err.message)), true,
+      'same-vendor review: the not-an-author assertion is skipped, the vendor is called');
   }
   eq(parseArgs(['--base', 'x']).failClosed, false, 'parseArgs: --fail-closed defaults to off');
   eq(parseArgs(['--fail-closed', '--base', 'x']).failClosed, true, 'parseArgs: --fail-closed turns it on');
@@ -446,9 +503,9 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     for (const k of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'XAI_API_KEY', 'GITHUB_STEP_SUMMARY', 'PR_LABELS']) delete env[k];
     const run = (extra) => spawnSync(process.execPath, [SCRIPT, '--base', 'HEAD~1', ...extra], { cwd: os.tmpdir(), env, encoding: 'utf8' });
     const off = run([]);
-    eq(off.status === 1 && /XAI_API_KEY is not set/.test(off.stderr), true, 'flag off, human-only: the vendor loop runs (as v1.3.3)');
+    eq(off.status === 1 && /no review API key is set/.test(off.stderr), true, 'flag off, human-only: the review step runs (no key: fails there)');
     const on = run(['--fail-closed']);
-    eq(on.status === 1 && /GITHUB_TOKEN is not set/.test(on.stderr) && !/API_KEY is not set/.test(on.stderr), true,
+    eq(on.status === 1 && /GITHUB_TOKEN is not set/.test(on.stderr) && !/API_KEY is not set|no review API key/.test(on.stderr), true,
       'fail-closed, human-only: no vendor is called, exit 1');
     const dry = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--fail-closed', '--base', 'HEAD~1'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
     eq(dry.status === 0 && dry.stdout.includes('fail-closed:     author vendor unknown'), true, 'dry run reports the fail-closed outcome');
@@ -626,7 +683,7 @@ globalThis.fetch = async (url, init = {}) => {
     eq(del(syncOff.calls), [], 'flag off, synchronize: label not removed (v1.3.3)');
     const syncOn = run({ event: 'synchronize', extra: ['--fail-closed'] });
     eq(del(syncOn.calls), ['https://api.github.com/repos/o/r/issues/5/labels/review-override'], 'fail-closed, synchronize: the override label is removed');
-    eq(syncOn.status === 1 && /OPENAI_API_KEY is not set/.test(syncOn.stderr), true, 'fail-closed, synchronize: the new head is reviewed, not overridden');
+    eq(syncOn.status === 1 && /no review API key is set/.test(syncOn.stderr), true, 'fail-closed, synchronize: the new head is reviewed, not overridden');
     const syncList = run({ event: 'synchronize', extra: ['--fail-closed'], base: 'HEAD~2', allowlist: 'andybass' });
     eq(del(syncList.calls).length, 1, 'fail-closed, synchronize: removal happens with an allowlist too');
 

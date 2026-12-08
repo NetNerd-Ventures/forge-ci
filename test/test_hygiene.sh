@@ -11,10 +11,14 @@ for wf in gates open-pr cross-model-review migrate deploy-status promote; do
   assert_file ".github/workflows/$wf.yml" "workflow $wf exists"
   assert_contains "$(cat ".github/workflows/$wf.yml")" "forge-ci-ref:" "$wf declares forge-ci-ref"
 done
-# forge-ci is private: every checkout of it must carry the minted app token.
+# forge-ci is public: its own checkout uses the caller's GITHUB_TOKEN, never an App.
 for wf in gates cross-model-review migrate deploy-status; do
-  assert_contains "$(cat ".github/workflows/$wf.yml")" "token: \${{ steps.forge-ci-token.outputs.token }}" "$wf checks out forge-ci with the app token"
+  body="$(cat ".github/workflows/$wf.yml")"
+  assert_contains "$body" "repository: NetNerd-Ventures/forge-ci" "$wf checks out NetNerd-Ventures/forge-ci"
+  assert_eq "0" "$(grep -c 'forge-ci-token' <<< "$body")" "$wf mints no forge-ci App token"
 done
+assert_eq "0" "$(grep -c 'FORGE_CI_APP' .github/workflows/migrate.yml)" "migrate reads no FORGE_CI_APP_* secret"
+assert_contains "$(cat .github/workflows/cross-model-review.yml)" "github.event.pull_request.draft == false" "cross-model-review still skips draft PRs"
 for wf in gates open-pr cross-model-review migrate deploy-status; do
   assert_file "test/fixtures/consumer-single-tier/.github/workflows/$wf.yml" "single-tier caller $wf"
 done

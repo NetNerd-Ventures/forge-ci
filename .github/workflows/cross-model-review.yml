@@ -8,7 +8,9 @@ name: cross-model-review
 # Who reviews whom (scripts/cross-model-review.mjs, config in
 # scripts/cross-model-review.config.json, or a consumer override passed via
 # `config-path`, read from the base branch like CLAUDE.md, default if it is
-# not there): the vendor that wrote the code is never the one that grades it.
+# not there): a vendor that did not write the code grades it. Only vendors
+# whose key is passed are asked; with exactly one key, held by an author,
+# that vendor reviews its own change and the comment says so. No key fails.
 #
 # merge_group: the PR was already reviewed at PR level and the queue build
 # has no PR context, so the job reports a pass without checking out or
@@ -48,6 +50,7 @@ on:
       anthropic-api-key: { required: false }
       openai-api-key:    { required: false }
       xai-api-key:       { required: false }
+      # app-id / app-private-key: unused since 1.4.0; kept so existing callers stay valid.
       app-id:          { required: false }
       app-private-key: { required: false }
 
@@ -125,25 +128,12 @@ jobs:
           # The one base fetch below passes it for that command only.
           persist-credentials: false
 
-      # forge-ci is private: the caller's GITHUB_TOKEN cannot read it, so an
-      # app token scoped to this one repo, read-only, fetches the scripts.
-      - name: Mint a read-only token for forge-ci
-        id: forge-ci-token
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          app-id: ${{ secrets.app-id }}
-          private-key: ${{ secrets.app-private-key }}
-          owner: NetNerd-Ventures
-          repositories: forge-ci
-          permission-contents: read
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
         with:
           repository: NetNerd-Ventures/forge-ci
           ref: ${{ inputs.forge-ci-ref }}
           path: .forge-ci
-          token: ${{ steps.forge-ci-token.outputs.token }}
           persist-credentials: false
 
       # This job never installs JS deps (the review script is dependency-free).
