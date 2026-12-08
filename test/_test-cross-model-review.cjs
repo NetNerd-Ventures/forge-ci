@@ -53,6 +53,8 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
   const {
     detectAuthorVendors,
     chooseReviewer,
+    availableVendors,
+    review,
     checkDiffSize,
     DIFF_TOO_LARGE,
     evaluateVerdict,
@@ -107,13 +109,13 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
 
   // ── reviewer selection and fallback order ───────────────────────────────
 
-  eq(chooseReviewer(['anthropic'], config), { primary: 'openai', order: ['openai', 'xai'] },
+  eq(chooseReviewer(['anthropic'], config), { primary: 'openai', order: ['openai', 'xai'], selfReview: false },
     'Anthropic-authored: OpenAI reviews, xAI is the fallback, Anthropic is never asked');
-  eq(chooseReviewer(['openai'], config), { primary: 'anthropic', order: ['anthropic', 'xai'] },
+  eq(chooseReviewer(['openai'], config), { primary: 'anthropic', order: ['anthropic', 'xai'], selfReview: false },
     'OpenAI-authored: Anthropic reviews, xAI is the fallback, OpenAI is never asked');
-  eq(chooseReviewer(['anthropic', 'openai'], config), { primary: 'xai', order: ['xai'] },
+  eq(chooseReviewer(['anthropic', 'openai'], config), { primary: 'xai', order: ['xai'], selfReview: false },
     'mixed: xAI reviews and there is NO fallback, both other vendors wrote the code');
-  eq(chooseReviewer([], config), { primary: 'xai', order: ['xai', 'openai', 'anthropic'] },
+  eq(chooseReviewer([], config), { primary: 'xai', order: ['xai', 'openai', 'anthropic'], selfReview: false },
     'human-only: xAI reviews, both others can stand in');
   for (const ai of [['anthropic'], ['openai'], ['anthropic', 'openai'], []]) {
     const { order } = chooseReviewer(ai, config);
@@ -122,6 +124,29 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
   }
   throws(() => chooseReviewer(['anthropic'], { ...config, fallback: { ...config.fallback, openai: ['openai'] } }),
     /fallback/i, 'a config whose fallback names the reviewer itself is rejected, not silently deduped away');
+
+  // Only vendors with a key set are asked. An independent vendor is preferred;
+  // the authoring vendor reviews only when no other vendor has a key.
+  eq(chooseReviewer(['anthropic'], config, ['anthropic', 'xai']), { primary: 'xai', order: ['xai'], selfReview: false },
+    'two keys: the non-author key reviews, the author is not a fallback');
+  eq(chooseReviewer(['anthropic'], config, ['anthropic']), { primary: 'anthropic', order: ['anthropic'], selfReview: true },
+    'one key, held by the author: same-vendor review');
+  eq(chooseReviewer(['anthropic', 'openai'], config, ['anthropic', 'openai']), { primary: 'anthropic', order: ['anthropic', 'openai'], selfReview: true },
+    'mixed change, only author keys: self-review from the available authors');
+  eq(chooseReviewer([], config, ['openai']), { primary: 'openai', order: ['openai'], selfReview: false },
+    'human-only, one key: that vendor reviews and it is not a self-review');
+  eq(chooseReviewer(['anthropic'], config, []), { primary: null, order: [], selfReview: false },
+    'no keys: nobody to ask');
+  eq(availableVendors({ ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: '', XAI_API_KEY: 'y' }), ['anthropic', 'xai'],
+    'an empty key env var is not a key');
+  eq(availableVendors({}), [], 'no key env vars: no vendors');
+  try {
+    await review([], config, { system: '', user: '' });
+    fail.push('review with no vendors\n      expected a rejection, got none');
+  } catch (err) {
+    eq(/no review API key is set \(ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY\)/.test(err.message), true,
+      'review with no vendors fails and names the three key env vars');
+  }
 
   // ── diff cap ────────────────────────────────────────────────────────────
 
