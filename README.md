@@ -163,11 +163,14 @@ comment from a vendor that did not write the change.
 
 Each of the three API keys is optional; pass at least one. Only vendors with a
 key are asked, and a vendor that did not write the change is always preferred.
-When the only keys belong to vendors that wrote the change (for example only
-`anthropic-api-key` on a Claude-written PR), that vendor reviews its own change
-and the comment says "Same-vendor review". With no key the check fails: a
-missing review is not a clean one. If an independent vendor has a key but its
-API fails, the check fails rather than falling back to the author.
+When exactly one key is passed and its vendor wrote the change (for example
+only `anthropic-api-key` on a Claude-written PR), that vendor reviews its own
+change and the comment says "Same-vendor review". With two or more keys, a
+change whose authors include every keyed vendor fails the check: authorship
+comes from commit trailers the PR controls, so it cannot downgrade the review.
+With no key the check fails: a missing review is not a clean one. If an
+independent vendor has a key but its API fails, the check fails rather than
+falling back to the author.
 
 | Input | Type | Default | Required |
 | --- | --- | --- | --- |

@@ -54,6 +54,7 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     detectAuthorVendors,
     chooseReviewer,
     availableVendors,
+    noReviewerReason,
     review,
     checkDiffSize,
     DIFF_TOO_LARGE,
@@ -131,8 +132,10 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     'two keys: the non-author key reviews, the author is not a fallback');
   eq(chooseReviewer(['anthropic'], config, ['anthropic']), { primary: 'anthropic', order: ['anthropic'], selfReview: true },
     'one key, held by the author: same-vendor review');
-  eq(chooseReviewer(['anthropic', 'openai'], config, ['anthropic', 'openai']), { primary: 'anthropic', order: ['anthropic', 'openai'], selfReview: true },
-    'mixed change, only author keys: self-review from the available authors');
+  eq(chooseReviewer(['anthropic', 'openai'], config, ['anthropic', 'openai']), { primary: null, order: [], selfReview: false },
+    'two keys, both claimed as authors: no reviewer (self-review needs exactly one key)');
+  eq(chooseReviewer(['anthropic', 'xai'], config, ['anthropic', 'xai']), { primary: null, order: [], selfReview: false },
+    'trailers claiming every configured vendor cannot turn a failure into a same-vendor review');
   eq(chooseReviewer([], config, ['openai']), { primary: 'openai', order: ['openai'], selfReview: false },
     'human-only, one key: that vendor reviews and it is not a self-review');
   eq(chooseReviewer(['anthropic'], config, []), { primary: null, order: [], selfReview: false },
@@ -140,6 +143,10 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
   eq(availableVendors({ ANTHROPIC_API_KEY: 'x', OPENAI_API_KEY: '', XAI_API_KEY: 'y' }), ['anthropic', 'xai'],
     'an empty key env var is not a key');
   eq(availableVendors({}), [], 'no key env vars: no vendors');
+  eq(/no review API key is set \(ANTHROPIC_API_KEY, OPENAI_API_KEY, XAI_API_KEY\)/.test(noReviewerReason([])), true,
+    'no reviewer, no keys: names the three key env vars');
+  eq(/every vendor with a key \(anthropic, xai\) is an author of this change/.test(noReviewerReason(['anthropic', 'xai'])), true,
+    'no reviewer, keys present: says every keyed vendor is an author');
   try {
     await review([], config, { system: '', user: '' });
     fail.push('review with no vendors\n      expected a rejection, got none');

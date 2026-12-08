@@ -20,7 +20,7 @@
 ## Review Focus
 
 - One key, human-only change: that vendor reviews, and `selfReview` is false (there is no author vendor).
-- Two keys, both of them authors (mixed Anthropic+OpenAI change, xAI unset): self-review from the available authors, primary first.
+- Two keys, both of them authors (mixed Anthropic+OpenAI change, xAI unset): no reviewer, the check fails (Ruling after the security review: self-review only with exactly one key, so forged trailers cannot pick it).
 - Key env var set to an empty string counts as not set.
 - `--dry-run` prints the available vendors and whether the review would be same-vendor.
 - PR #14 (`task/CMD-016-fail-closed-review`) edits the same file; this change keeps `chooseReviewer`'s existing shape so the rebase is mechanical.

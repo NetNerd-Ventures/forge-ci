@@ -8,9 +8,12 @@
  *   Anthropic-authored  -> OpenAI reviews, xAI stands in
  *   OpenAI-authored     -> Anthropic reviews, xAI stands in
  *   mixed or human-only -> xAI reviews; for mixed there is nobody to stand in
- * Only vendors whose API key is set are asked. When no vendor outside the
- * authors has a key, the authoring vendor reviews its own change and the
- * comment says so (same-vendor review). No key at all fails the check.
+ * Only vendors whose API key is set are asked. When exactly one key is set
+ * and its vendor wrote the change, that vendor reviews its own change and
+ * the comment says so (same-vendor review). With two or more keys, every one
+ * of them claimed as an author fails the check: authorship comes from commit
+ * metadata the PR controls, so it must not downgrade the review. No key at
+ * all fails the check.
  * Authorship comes from commit author emails and Co-Authored-By trailers on
  * the commits since the base ref, matched against the domains in the config.
  *
@@ -143,9 +146,18 @@ export function chooseReviewer(aiVendors, config, available = VENDORS) {
   if (order[0] !== primary) throw new Error(`reviewer ${primary} is an author of the change; this is a bug in the selection rule`);
   const independent = order.filter((v) => available.includes(v));
   if (independent.length) return { primary: independent[0], order: independent, selfReview: false };
-  // Only author vendors have keys: they review their own change, flagged as such.
-  const own = aiVendors.filter((v) => available.includes(v));
-  return { primary: own[0] ?? null, order: own, selfReview: own.length > 0 };
+  // Exactly one key, held by an author: it reviews its own change, flagged as
+  // such. With more keys, forged trailers could otherwise pick self-review.
+  if (available.length === 1) return { primary: available[0], order: [...available], selfReview: true };
+  return { primary: null, order: [], selfReview: false };
+}
+
+/** Why no reviewer could be chosen, for the failed check. */
+export function noReviewerReason(available) {
+  if (!available.length) {
+    return `no review API key is set (${VENDORS.map((v) => KEY_ENV[v]).join(', ')}); a missing review is not a clean review`;
+  }
+  return `every vendor with a key (${available.join(', ')}) is an author of this change; add a key for another vendor, or a maintainer adds the ${OVERRIDE_LABEL} label`;
 }
 
 /** Vendors whose key env var is set and non-empty, in VENDORS order. */
@@ -357,10 +369,8 @@ async function callVendor(vendor, config, prompt) {
   return { model, review: parseReview(vendor, extractText(vendor, data)) };
 }
 
-export async function review(order, config, prompt) {
-  if (!order.length) {
-    throw new Error(`no review API key is set (${VENDORS.map((v) => KEY_ENV[v]).join(', ')}); a missing review is not a clean review`);
-  }
+export async function review(order, config, prompt, available = []) {
+  if (!order.length) throw new Error(noReviewerReason(available));
   const errors = [];
   for (const vendor of order) {
     try {
@@ -552,7 +562,8 @@ async function main() {
 
   const log = git(['log', `--format=%ae%n%(trailers:key=Co-Authored-By,valueonly)`, `${args.base}..HEAD`]);
   const { authors, ai } = detectAuthorVendors(log, config);
-  const reviewer = chooseReviewer(ai, config, availableVendors(env));
+  const available = availableVendors(env);
+  const reviewer = chooseReviewer(ai, config, available);
   const diff = git(['diff', `${args.base}...HEAD`]);
   const size = checkDiffSize(diff, config);
   // The rules come from the base branch, not the PR head: a PR cannot
@@ -564,8 +575,8 @@ async function main() {
     console.log(`base:            ${args.base}`);
     console.log(`author vendors:  ${authors.join(', ') || '(none)'}`);
     console.log(`ai vendors:      ${ai.join(', ') || '(none)'}`);
-    console.log(`available keys:  ${availableVendors(env).join(', ') || '(none)'}`);
-    console.log(`reviewer:        ${reviewer.primary ? `${reviewer.primary} (${config.models[reviewer.primary]})` : '(none: no review API key is set)'}`);
+    console.log(`available keys:  ${available.join(', ') || '(none)'}`);
+    console.log(`reviewer:        ${reviewer.primary ? `${reviewer.primary} (${config.models[reviewer.primary]})` : `(none: ${noReviewerReason(available)})`}`);
     console.log(`same-vendor:     ${reviewer.selfReview ? 'yes' : 'no'}`);
     console.log(`fallback order:  ${reviewer.order.slice(1).join(', ') || '(none)'}`);
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
@@ -603,14 +614,14 @@ async function main() {
   }
 
   console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes`);
-  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt);
+  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, available);
   // The full review always lands in the log; the comment may be truncated.
   console.log('::group::cross-model review JSON');
   console.log(JSON.stringify({ vendor, model, ...r }, null, 2));
   console.log('::endgroup::');
   const verdict = evaluateVerdict({ findings: r.findings, labels, event, actor, advisory: args.advisory });
   const notes = [];
-  if (reviewer.selfReview) notes.push(`Same-vendor review: ${vendor} helped write this change, and no other vendor has a key configured. Add another vendor's key for an independent review.`);
+  if (reviewer.selfReview) notes.push(`Same-vendor review: ${vendor} helped write this change and is the only vendor with a key configured. Add another vendor's key for an independent review.`);
   if (errors.length) notes.push(`Fell back to ${vendor} after: ${errors.map((e) => e.split('\n')[0]).join('; ')}`);
   const note = notes.join('\n\n');
   return finish({ reviewerUsed: { vendor, model }, findings: r.findings, wouldDoDifferently: r.would_do_differently, verdict, note });
