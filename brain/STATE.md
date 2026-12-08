@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-10-27 (#11 closed; OpenAI reviewer model to Sol)
+**Last pruned:** 2026-12-08 (public-release prep)
 
 ## Current state
 
@@ -16,6 +16,7 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
+- `wip/public-release-prep`: MIT license, example.com test fixtures, ahead of flipping the repo public (Andy, 2026-12-08). Then: drop the forge-ci-app token requirement for checkout and rewrite README "Why this repo is private". Draft.
 - `wip/review-model-gpt-6.1-sol`: OpenAI reviewer model `gpt-6-astra` -> `gpt-6.1-sol`
   (Andy, 2026-10-27; id from developers.openai.com/api/docs/models). Draft.
 - [#9](https://github.com/NetNerd-Ventures/forge-ci/pull/9) — Superpowers,

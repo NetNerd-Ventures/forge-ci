@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MIT license added ahead of making the repo public. Test fixtures in `test/_test-cross-model-review.cjs` use `@example.com` addresses instead of personal ones.
+
 ## 1.3.3 — 2026-10-27
 
 - `cross-model-review`: the OpenAI reviewer model is `gpt-6.1-sol` (was `gpt-6-astra`), per Andy. Consumers' OpenAI review key got HTTP 403 "does not have access to model gpt-6-astra" (Foundry run 40537879681). Id looked up 2026-10-27 at developers.openai.com/api/docs/models.
