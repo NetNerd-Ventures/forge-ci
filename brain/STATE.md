@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (#7, #9 closed; #12 released as v1.3.3; public-release work)
+**Last pruned:** 2026-12-08 (#7, #9 closed; #12 released as v1.3.3; #15 merged; public-release work)
 
 ## Current state
 

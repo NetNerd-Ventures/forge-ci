@@ -3,6 +3,7 @@
 ## Unreleased (proposed 1.4.0)
 
 - `gates.yml` (drift job), `cross-model-review.yml`, `migrate.yml`, `deploy-status.yml`: the `.forge-ci/` checkout uses the caller's `GITHUB_TOKEN` instead of minting a `forge-ci-app` token; requires this repo to be public. `app-id` / `app-private-key` stay declared on gates, cross-model-review and deploy-status but are unused. `open-pr.yml` and `promote.yml` still use the App.
+- MIT license added ahead of making the repo public. Test fixtures in `test/_test-cross-model-review.cjs` use `@example.com` addresses instead of personal ones (#15).
 
 ## 1.3.3 — 2026-10-27
 
