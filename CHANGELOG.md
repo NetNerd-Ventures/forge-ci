@@ -3,6 +3,7 @@
 ## Unreleased (proposed 1.4.0)
 
 - `gates.yml` (drift job), `cross-model-review.yml`, `migrate.yml`, `deploy-status.yml`: the `.forge-ci/` checkout uses the caller's `GITHUB_TOKEN` instead of minting a `forge-ci-app` token; requires this repo to be public. `app-id` / `app-private-key` stay declared on gates, cross-model-review and deploy-status but are unused. `open-pr.yml` and `promote.yml` still use the App.
+- `cross-model-review`: only vendors whose API key is passed are asked. Each of the three keys is optional; at least one is needed. A vendor that did not write the change is preferred; when exactly one key is passed and its vendor wrote the change, it reviews its own change and the comment says "Same-vendor review". With two or more keys, a change claiming every keyed vendor as author fails (trailers are PR-controlled). No key fails the check, and a failing independent vendor does not fall back to the author. `--dry-run` prints the available keys and whether the review is same-vendor.
 - MIT license added ahead of making the repo public. Test fixtures in `test/_test-cross-model-review.cjs` use `@example.com` addresses instead of personal ones (#15).
 
 ## 1.3.3 — 2026-10-27

@@ -15,10 +15,10 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- `wip/public-checkout` (plan `docs/plans/2026-12-08-public-checkout.md`): the four
-  `.forge-ci/` checkouts use the caller's `GITHUB_TOKEN`, no App token; README "Public
-  repo, any organization". Proposed 1.4.0. Merge and move `v1` only **after** the repo is
-  public, or NetNerd callers' drift/review/migrate/deploy-status checkouts fail.
+- `wip/review-key-availability`: review uses the vendors whose keys are set; same-vendor
+  review only with exactly one key (Andy, 2026-12-08; plan
+  `docs/plans/2026-12-08-review-key-availability.md`). Conflicts with #14 in
+  `scripts/cross-model-review.mjs`; rebase whichever merges second.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft.
 
