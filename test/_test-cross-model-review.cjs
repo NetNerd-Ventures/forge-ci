@@ -55,6 +55,7 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     chooseReviewer,
     availableVendors,
     noReviewerReason,
+    noReviewerOutcome,
     review,
     checkDiffSize,
     DIFF_TOO_LARGE,
@@ -147,6 +148,17 @@ const HUMAN_NO_TRAILER = 'dlolli@gmail.com\n';
     'no reviewer, no keys: names the three key env vars');
   eq(/every vendor with a key \(anthropic, xai\) is an author of this change/.test(noReviewerReason(['anthropic', 'xai'])), true,
     'no reviewer, keys present: says every keyed vendor is an author');
+  {
+    const out = noReviewerOutcome({ available: ['anthropic', 'openai'], labels: [OVERRIDE_LABEL], event: 'synchronize', actor: 'maint' });
+    eq([out.verdict.pass, out.verdict.overridden, /every vendor with a key/.test(out.note)], [true, true, true],
+      'no reviewer + override label: passes on a later push too, not only on the labeled event');
+    throws(() => noReviewerOutcome({ available: ['anthropic', 'openai'], labels: [], event: 'synchronize', actor: 'x' }),
+      /every vendor with a key \(anthropic, openai\)/, 'no reviewer, no label: fails with the reason');
+    throws(() => noReviewerOutcome({ available: [], labels: [], event: 'opened', actor: 'x' }),
+      /no review API key is set/, 'no key, no label: fails naming the key env vars');
+    eq(noReviewerOutcome({ available: [], labels: [], event: 'opened', actor: 'x', advisory: true }).verdict.pass, true,
+      'no reviewer in advisory mode: reported, not blocking');
+  }
   try {
     await review([], config, { system: '', user: '' });
     fail.push('review with no vendors\n      expected a rejection, got none');

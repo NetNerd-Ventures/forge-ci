@@ -152,6 +152,20 @@ export function chooseReviewer(aiVendors, config, available = VENDORS) {
   return { primary: null, order: [], selfReview: false };
 }
 
+/**
+ * No vendor can review (no key, or every keyed vendor is an author). The
+ * override label passes it on every event, not only `labeled`, since the
+ * reason text points maintainers at the label. Advisory mode reports without
+ * blocking. Otherwise it throws, and the run fails as any review that could
+ * not run.
+ */
+export function noReviewerOutcome({ available, labels, event, actor, advisory = false }) {
+  const note = noReviewerReason(available);
+  if (hasOverride(labels)) return { verdict: evaluateVerdict({ findings: null, labels, event, actor, advisory }), note };
+  if (advisory) return { verdict: { pass: true, blocking: 0, overridden: false, skipModel: true, reason: note, advisory }, note };
+  throw new Error(note);
+}
+
 /** Why no reviewer could be chosen, for the failed check. */
 export function noReviewerReason(available) {
   if (!available.length) {
@@ -611,6 +625,11 @@ async function main() {
     const code = await finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict, note: `Diff is ${size.bytes} bytes, cap is ${config.diffCapBytes}.` });
     console.error(DIFF_TOO_LARGE);
     return code;
+  }
+
+  if (!reviewer.order.length) {
+    const { verdict, note } = noReviewerOutcome({ available, labels, event, actor, advisory: args.advisory });
+    return finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict, note });
   }
 
   console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes`);
