@@ -40,9 +40,11 @@ that ref before running any script, so those jobs always execute the scripts
 that shipped with the exact `forge-ci-ref` they were called with — not
 whatever the caller's `@vN` tag happens to resolve to at call time for
 supporting scripts, and not the workflow file's own commit. `open-pr.yml`
-and `promote.yml` declare `forge-ci-ref` too, for a uniform caller contract
-across all six workflows, but run only inline shell (`gh`/`git`), never
-scripts under `scripts/`, so they never check it out. Consumers therefore
+declares `forge-ci-ref` too, for a uniform caller contract across all the
+workflows, but runs only inline shell (`gh`/`git`), so it never checks forge-ci
+out. `promote.yml` declares it as well and checks forge-ci out at that ref to
+run `wait-for-github-deployment.cjs promote-check`, only when
+`require-staging-deployment: true`. Consumers therefore
 write the same ref twice:
 once in `uses: .../gates.yml@v1` (which version of the *workflow* runs) and
 once in `with: forge-ci-ref: v1` (which version of the *scripts* it checks

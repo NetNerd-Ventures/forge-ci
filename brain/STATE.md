@@ -5,15 +5,14 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (opened the 1.5.0 deploy-targets thread; nothing else changed)
+**Last pruned:** 2026-12-09 (removed the v1.4.0 waiting lines; opened the 1.5.0 deploy-targets and review-rules threads)
 
 ## Current state
 
 - Public since 2026-12-08 (wiki off), MIT. Any GitHub organization can call the workflows;
   checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
 - 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
-  review only with exactly one key). `v1` moves to `v1.4.0` once this release PR merges
-  (Andy tags; the agent guard blocks tag moves).
+  review only with exactly one key). Released 2026-12-08 as `v1.4.0`.
 
 ## In flight
 
