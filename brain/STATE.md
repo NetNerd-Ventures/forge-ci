@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (#15, #16, #17 merged; 1.4.0 release; repo public)
+**Last pruned:** 2026-12-09 (#15, #16, #17 merged; 1.4.0 release; repo public)
 
 ## Current state
 
@@ -21,6 +21,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
   of `main` before it can land.
+- Branch `fix/review-rules-agents-md` (not pushed; draft PR on Andy's go):
+  `cross-model-review` reads `<base>:AGENTS.md` when CLAUDE.md is only an `@AGENTS.md` import.
 
 ## Closed (checked via `gh pr view`)
 
@@ -42,13 +44,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   unmerged 2026-12-08 (stale; plugins are on at user scope). [#12] merged, released `v1.3.3`.
 - [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15), [#17](https://github.com/NetNerd-Ventures/forge-ci/pull/17),
   [#16](https://github.com/NetNerd-Ventures/forge-ci/pull/16) — merged 2026-12-08, released as `v1.4.0`.
-
-## Open tasks
-
-- `scripts/cross-model-review.mjs` reads only `<base>:CLAUDE.md` as project rules. Repos
-  whose CLAUDE.md is now just `@AGENTS.md` (loom, council, and these context PRs) hand the
-  reviewer an empty rule set. Needs a script change (read AGENTS.md, or follow the `@`
-  import) in a separate PR.
 
 ## Waiting on someone
 

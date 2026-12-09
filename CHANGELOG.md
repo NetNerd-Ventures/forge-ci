@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- `cross-model-review`: project rules come from `<base>:CLAUDE.md` unless it is only `@AGENTS.md` import lines (or missing), then from `<base>:AGENTS.md`. Repos whose CLAUDE.md is a pointer no longer give the reviewer an empty rule set. `--dry-run` prints `rules from:`.
+
 ## 1.4.0 — 2026-12-08
 
 The repo is public (wiki off) as of 2026-12-08, so any GitHub organization can call these workflows. #15, #16, #17.
