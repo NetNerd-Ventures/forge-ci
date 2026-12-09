@@ -287,13 +287,13 @@ Before the callers above can go green, a consumer repo needs:
   the marker `<!-- migrations:`. Without the marker line the body has no
   migrations list; without the file, `open-pr.yml` logs a `::notice::` and
   uses a minimal body (one line plus the migrations list).
-- **`CLAUDE.md` on the base/integration branch** — `scripts/cross-model-review.mjs`
-  reads `<base>:CLAUDE.md` (the base branch's committed copy, via `git show`,
-  not the PR head's) for the project rules it hands the reviewing model. A
-  missing file crashes the script before a verdict is produced, failing the
-  `review / cross-model review` check outright — in `required: true`
-  (two-tier) mode that blocks merge; in advisory mode the check still fails,
-  it just does not gate the ruleset.
+- **`CLAUDE.md` or `AGENTS.md` on the base/integration branch** (recommended) —
+  `scripts/cross-model-review.mjs` reads the base branch's committed copies
+  (via `git show`, never the PR head's or the working tree's) for the project
+  rules it hands the reviewing model. An `@AGENTS.md` line in `CLAUDE.md` is
+  replaced by `<base>:AGENTS.md`; a `CLAUDE.md` without that line is used as
+  is; a missing `CLAUDE.md` falls back to `AGENTS.md`. With neither file the
+  review runs with no project rules. `--dry-run` prints `rules from:`.
 - **GitHub Environments** — `staging-db` and `production-db` (two-tier) or
   `production-db` only (single-tier), each holding the `DATABASE_URL` secret
   `migrate.yml` reads. See "Secrets" below for the exact scoping.

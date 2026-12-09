@@ -22,7 +22,7 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
   of `main` before it can land.
 - Branch `fix/review-rules-agents-md` (not pushed; draft PR on Andy's go):
-  `cross-model-review` reads `<base>:AGENTS.md` when CLAUDE.md is only an `@AGENTS.md` import.
+  `cross-model-review` follows the `@AGENTS.md` import in `<base>:CLAUDE.md` (falls back to AGENTS.md when CLAUDE.md is missing).
 
 ## Closed (checked via `gh pr view`)
 

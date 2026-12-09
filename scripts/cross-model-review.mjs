@@ -244,17 +244,19 @@ Output JSON only, matching the schema you were given.`;
 
 /**
  * Project rules for the reviewer. show(path) returns the file text at the
- * base ref, or null when missing. CLAUDE.md wins when it has content beyond
- * `@AGENTS.md` import lines; otherwise AGENTS.md; otherwise empty.
+ * base ref, or null when missing. An `@AGENTS.md` line in CLAUDE.md is
+ * replaced by AGENTS.md (the import is followed); CLAUDE.md with no import is
+ * used as is; a missing CLAUDE.md falls back to AGENTS.md; neither is empty.
  */
 export function projectRules(show) {
   const claude = show('CLAUDE.md');
-  const real = claude !== null && claude.split('\n').some((l) => l.trim() !== '' && l.trim() !== '@AGENTS.md');
-  if (real) return { file: 'CLAUDE.md', text: claude };
+  const isImport = (l) => l.trim() === '@AGENTS.md';
+  const lines = claude === null ? [] : claude.split('\n');
+  if (claude !== null && !lines.some(isImport)) return { file: 'CLAUDE.md', text: claude };
   const agents = show('AGENTS.md');
-  if (agents !== null) return { file: 'AGENTS.md', text: agents };
-  if (claude !== null) return { file: 'CLAUDE.md', text: claude };
-  return { file: '(none)', text: '' };
+  if (agents === null) return claude === null ? { file: '(none)', text: '' } : { file: 'CLAUDE.md', text: claude };
+  if (!lines.some((l) => l.trim() !== '' && !isImport(l))) return { file: 'AGENTS.md', text: agents };
+  return { file: 'CLAUDE.md + AGENTS.md', text: lines.map((l) => (isImport(l) ? agents : l)).join('\n') };
 }
 
 export function buildPrompt({ rules, file = 'CLAUDE.md', title, body, diff }) {

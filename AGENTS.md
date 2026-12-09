@@ -6,7 +6,8 @@ Public repo (MIT); jobs that check it out use the caller's `GITHUB_TOKEN`
 (README "Public repo, any organization"). Node 22, no npm dependencies, no `package.json`.
 
 This file is also data: `scripts/cross-model-review.mjs` feeds a consumer's
-`<base>:CLAUDE.md` to the reviewing model as "project rules". Keep it short
+`<base>:CLAUDE.md`, with any `@AGENTS.md` line replaced by `<base>:AGENTS.md`,
+to the reviewing model as "project rules". Keep it short
 and about working in this repo.
 
 ## Context & handoff
