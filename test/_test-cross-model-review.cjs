@@ -303,7 +303,8 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: import-only CLAUDE.md falls back to AGENTS.md');
     eq(projectRules(fake({ 'CLAUDE.md': '\n  @AGENTS.md  \n\n', 'AGENTS.md': 'A' })).file, 'AGENTS.md', 'projectRules: blank lines and whitespace around the import are ignored');
     eq(projectRules(fake({ 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: missing CLAUDE.md falls back to AGENTS.md');
-    eq(projectRules(fake({})), { file: 'CLAUDE.md', text: '' }, 'projectRules: both missing gives empty CLAUDE.md');
+    eq(projectRules(fake({})), { file: '(none)', text: '' }, 'projectRules: both missing gives (none) and empty text');
+    eq(buildPrompt({ rules: '', file: '(none)', title: 'T', body: 'B', diff: 'D' }).system.includes('PROJECT RULES (none found'), true, 'buildPrompt: label for no rules is accurate');
     eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\nextra\n', 'AGENTS.md': 'A' })).file, 'CLAUDE.md', 'projectRules: import plus real content stays CLAUDE.md');
     const p = buildPrompt({ rules: 'R', file: 'AGENTS.md', title: 'T', body: 'B', diff: 'D' });
     eq(p.system.includes('PROJECT RULES (from AGENTS.md)'), true, 'buildPrompt: label names the chosen file');
@@ -367,6 +368,22 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
       cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
     });
     eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md'), true, 'dry-run: import-only CLAUDE.md reports rules from AGENTS.md');
+  }
+
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-none-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'x\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(r.status === 0 && r.stdout.includes('rules from:      (none)'), true, 'dry-run: neither file at base gives (none), no throw');
+    const bad = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'no-such-ref'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(bad.status !== 0, true, 'dry-run: a bad base ref still fails');
   }
 
   // ── forge-ci fix round 1: advisory step summary, crash-path exit code ───

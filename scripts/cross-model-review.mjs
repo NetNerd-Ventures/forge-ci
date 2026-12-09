@@ -253,11 +253,13 @@ export function projectRules(show) {
   if (real) return { file: 'CLAUDE.md', text: claude };
   const agents = show('AGENTS.md');
   if (agents !== null) return { file: 'AGENTS.md', text: agents };
-  return { file: 'CLAUDE.md', text: claude || '' };
+  if (claude !== null) return { file: 'CLAUDE.md', text: claude };
+  return { file: '(none)', text: '' };
 }
 
 export function buildPrompt({ rules, file = 'CLAUDE.md', title, body, diff }) {
-  const system = `${REVIEW_INSTRUCTIONS}\n\n--- PROJECT RULES (from ${file}) ---\n${rules}`;
+  const label = file === '(none)' ? 'none found: no CLAUDE.md or AGENTS.md at the base ref' : `from ${file}`;
+  const system = `${REVIEW_INSTRUCTIONS}\n\n--- PROJECT RULES (${label}) ---\n${rules}`;
   const user = `--- PULL REQUEST TITLE ---\n${title}\n\n--- PULL REQUEST BODY ---\n${body || '(empty)'}\n\n--- DIFF (git diff base...HEAD) ---\n${diff}`;
   return { system, user };
 }
@@ -599,8 +601,9 @@ async function main() {
   const show = (f) => {
     try {
       return git(['show', `${args.base}:${f}`]);
-    } catch {
-      return null;
+    } catch (err) {
+      if (/does not exist in|exists on disk, but not in/.test(String(err.stderr || ''))) return null;
+      throw err;
     }
   };
   const rules = projectRules(show);
@@ -616,7 +619,7 @@ async function main() {
     console.log(`fallback order:  ${reviewer.order.slice(1).join(', ') || '(none)'}`);
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
     console.log(`rules from:      ${rules.file}`);
-    console.log(`prompt length:  system ${prompt.system.length} chars, user ${prompt.user.length} chars`);
+    console.log(`prompt length:   system ${prompt.system.length} chars, user ${prompt.user.length} chars`);
     console.log(`labels:          ${labels.join(', ') || '(none)'}`);
     console.log('dry run: no network calls made');
     return 0;
