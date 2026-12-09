@@ -1,0 +1,68 @@
+name: deploy
+# This file shows the handoff contract and nothing else. The consumer owns the
+# real deploy and its migrations; forge-ci only reads the Deployment records
+# written here. Per-unit path filtering is the consumer's choice (one
+# Deployment per unit, as below, or a single one for the whole app).
+on:
+  push:
+    branches: [staging, main]
+permissions:
+  contents: read
+  deployments: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [web, api, worker]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      UNIT: ${{ matrix.unit }}
+      # staging and production are the defaults; both are configurable.
+      ENVIRONMENT: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Create deployment
+        id: deployment
+        run: |
+          set -euo pipefail
+          id=$(jq -n --arg ref "$SHA" --arg env "$ENVIRONMENT" --arg unit "$UNIT" \
+            '{ref: $ref, environment: $env, task: "deploy", auto_merge: false, required_contexts: [], payload: {unit: $unit}}' \
+            | gh api "repos/$GH_REPO/deployments" --input - --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Report in_progress
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: |
+          set -euo pipefail
+          jq -n '{state: "in_progress"}' \
+            | gh api "repos/$GH_REPO/deployments/$DEPLOYMENT_ID/statuses" --input -
+
+      - name: Deploy (placeholder)
+        # The consumer's own IaC deploy and its own database migrations go here.
+        run: echo "deploy $UNIT"
+
+      - name: Report success
+        if: success()
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: |
+          set -euo pipefail
+          jq -n --arg url "https://example-$UNIT.example.com" \
+            '{state: "success", environment_url: $url}' \
+            | gh api "repos/$GH_REPO/deployments/$DEPLOYMENT_ID/statuses" --input -
+
+      - name: Report failure
+        if: failure()
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: |
+          set -euo pipefail
+          log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg url "$log_url" '{state: "failure", log_url: $url}' \
+            | gh api "repos/$GH_REPO/deployments/$DEPLOYMENT_ID/statuses" --input -

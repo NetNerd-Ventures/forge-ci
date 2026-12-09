@@ -92,3 +92,22 @@ promote_yml=$(cat .github/workflows/promote.yml)
 for needle in "require-staging-deployment" "inputs.require-staging-deployment" "promote-check" "package-manager-cache: false"; do
   assert_contains "$promote_yml" "$needle" "promote contains $needle"
 done
+
+# consumer-handoff fixture: the consumer deploys and migrates itself; forge-ci only watches Deployments.
+ho=test/fixtures/consumer-handoff/.github/workflows
+for wf in gates open-pr cross-model-review promote deployment-status deploy; do
+  assert_file "$ho/$wf.yml" "handoff caller $wf"
+done
+assert_eq "" "$(ls "$ho/migrate.yml" "$ho/deploy-status.yml" 2>/dev/null)" "handoff has no migrate or deploy-status caller"
+assert_contains "$(cat "$ho/gates.yml" 2>/dev/null)" "package-manager: pnpm" "handoff gates uses pnpm"
+assert_contains "$(cat "$ho/gates.yml" 2>/dev/null)" "migrations-dir: db/migrations" "handoff gates migrations-dir"
+assert_contains "$(cat "$ho/open-pr.yml" 2>/dev/null)" "auto-merge: false" "handoff open-pr states auto-merge: false"
+assert_contains "$(cat "$ho/promote.yml" 2>/dev/null)" "require-staging-deployment: true" "handoff promote requires staging deployment"
+ho_ds=$(cat "$ho/deployment-status.yml" 2>/dev/null || true)
+assert_contains "$ho_ds" "deployments: read" "handoff deployment-status grants deployments: read"
+assert_eq "3" "$(grep -o '"name":' <<< "$ho_ds" | wc -l | tr -d ' ')" "handoff deployment-status declares three units"
+ho_dep=$(cat "$ho/deploy.yml" 2>/dev/null || true)
+for needle in "deployments: write" "required_contexts" "auto_merge" "in_progress" "log_url" "environment_url"; do
+  assert_contains "$ho_dep" "$needle" "handoff deploy contains $needle"
+done
+assert_eq "" "$(grep -rnE 'id-token|aws-actions|azure/|google-github-actions|\b[0-9]{12}\b' test/fixtures/consumer-handoff 2>/dev/null || true)" "handoff fixture has no cloud identity or account ids"
