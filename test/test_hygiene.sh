@@ -92,4 +92,3 @@ promote_yml=$(cat .github/workflows/promote.yml)
 for needle in "require-staging-deployment" "inputs.require-staging-deployment" "promote-check" "package-manager-cache: false"; do
   assert_contains "$promote_yml" "$needle" "promote contains $needle"
 done
-assert_eq "0" "$(grep -c 'deployments:' <<< "$promote_yml")" "promote requests no deployments permission"

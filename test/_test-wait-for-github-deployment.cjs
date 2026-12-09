@@ -15,7 +15,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const mod = require(path.resolve(__dirname, '..', 'scripts', 'wait-for-github-deployment.cjs'));
-const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide, promoteLine, pickCovering, makeCovers, parsePromoteArgs } = mod;
+const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide, promoteLine, pickCovering, makeCovers, parsePromoteArgs, decidePromote } = mod;
 
 let pass = 0;
 const fail = [];
@@ -169,7 +169,19 @@ eq(
   ok(/in_progress/.test(promoteLine('web', { touched: true, classification: { kind: 'pending', state: 'in_progress' }, sha: A })), 'promoteLine pending names state');
 
   eq(parsePromoteArgs(['--head', A, '--production-ref', 'origin/main', '--environment', 'staging', '--units', '[{"name":"web","paths":"apps/web"}]']),
-    { head: A, productionRef: 'origin/main', environment: 'staging', units: [{ name: 'web', paths: ['apps/web'] }] }, 'parsePromoteArgs');
+    { head: A, productionRef: 'origin/main', environment: 'staging', units: [{ name: 'web', paths: ['apps/web'] }], timeoutMin: 30 }, 'parsePromoteArgs');
+  eq(parsePromoteArgs(['--head', A, '--production-ref', 'o/m', '--environment', 's', '--units', '[{"name":"a","paths":"."}]', '--timeout-min', '5']).timeoutMin, 5, 'parsePromoteArgs --timeout-min');
+  throws(() => parsePromoteArgs(['--head', A, '--production-ref', 'o/m', '--environment', 's', '--units', '[{"name":"a","paths":"."}]', '--timeout-min', '0']), /--timeout-min/, 'parsePromoteArgs bad timeout');
+
+  const R = (kind, extra = {}) => ({ touched: true, classification: { kind, ...extra } });
+  const NT = { touched: false };
+  eq(decidePromote([NT, R('ready'), R('failed', { state: 'failure' }), R('unknown')], false), { action: 'done', failed: 2 }, 'decidePromote: all terminal is done, failed+unknown counted');
+  eq(decidePromote([R('ready'), NT], false), { action: 'done', failed: 0 }, 'decidePromote: ready and untouched pass');
+  eq(decidePromote([R('ready'), R('pending', { state: 'in_progress' })], false), { action: 'poll' }, 'decidePromote: pending before deadline polls');
+  eq(decidePromote([R('none')], false), { action: 'poll' }, 'decidePromote: no record before deadline polls');
+  eq(decidePromote([R('ready'), R('pending', { state: 'in_progress' }), R('none')], true), { action: 'done', failed: 2 }, 'decidePromote: open units at deadline fail');
+  eq(promoteLine('web', { touched: true, classification: { kind: 'pending', state: 'in_progress' }, sha: A, timedOutMin: 30 }), `- \`web\`: TIMEOUT still in_progress (${A.slice(0, 7)})`, 'promoteLine pending timeout');
+  eq(promoteLine('worker', { touched: true, classification: { kind: 'none' }, last: B, timedOutMin: 30 }), `- \`worker\`: no staging deployment covers ${B.slice(0, 7)} after 30 min`, 'promoteLine none timeout');
   throws(() => parsePromoteArgs(['--head', A]), /--production-ref is required/, 'parsePromoteArgs requires flags');
 
   // Throwaway repo: unit touched in c1 (apps/web), deployment on c3; c0 is production.

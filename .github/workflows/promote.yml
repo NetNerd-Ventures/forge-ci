@@ -194,6 +194,9 @@ jobs:
               --environment "$STAGING_ENVIRONMENT" --units "$UNITS" > "$tmp/staging.md"
             gate_status=$?
             set -e
+            if [ "$gate_status" -eq 2 ]; then
+              echo "Staging gate errored; see the run log." >> "$tmp/staging.md"
+            fi
             cat "$tmp/staging.md"
           fi
 

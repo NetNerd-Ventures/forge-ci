@@ -159,13 +159,14 @@ function decide({ classification: c, diffEmpty, elapsedMs, graceMs, timeoutMs, s
 
 // ── promote-check ──────────────────────────────────────────────────────────
 // `promote-check --head <sha> --production-ref <ref> --environment <name> --units <json>`
-// One look, no polling: for each unit the promote touches, the newest staging
+// Polls every 20 s (--timeout-min, default 30) until every touched unit is
+// terminal, because promote runs on the same push as the staging deploy: for each unit the promote touches, the newest staging
 // Deployment whose SHA covers the unit's last touching commit (and is in the
 // promoted history) must be green. Prints one line per unit, then
 // `PROMOTE-GATE ok` (exit 0) or `PROMOTE-GATE FAILED <n> unit(s)` (exit 1).
 
 function parsePromoteArgs(argv) {
-  const out = { head: null, productionRef: null, environment: null, units: null };
+  const out = { head: null, productionRef: null, environment: null, units: null, timeoutMin: 30 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -176,6 +177,7 @@ function parsePromoteArgs(argv) {
       case '--head': out.head = next(); break;
       case '--production-ref': out.productionRef = next(); break;
       case '--environment': out.environment = next(); break;
+      case '--timeout-min': out.timeoutMin = Number(next()); break;
       case '--units': {
         let u;
         try { u = JSON.parse(next()); } catch { throw new Error('--units is not valid JSON'); }
@@ -193,6 +195,7 @@ function parsePromoteArgs(argv) {
   for (const [k, flag] of [['head', '--head'], ['productionRef', '--production-ref'], ['environment', '--environment'], ['units', '--units']]) {
     if (!out[k]) throw new Error(`${flag} is required`);
   }
+  if (!Number.isFinite(out.timeoutMin) || out.timeoutMin <= 0) throw new Error('--timeout-min must be a positive number');
   return out;
 }
 
@@ -207,14 +210,25 @@ function pickCovering(deps, unit, covers) {
   return deps.filter((d) => d.task === 'deploy' && recordUnit(d) === unit && covers(d.sha)).sort(byNewest)[0] || null;
 }
 
-function promoteLine(unit, { touched, classification: c, sha, last }) {
+/**
+ * results: [{touched, classification}]. Keeps polling while any touched unit is
+ * pending or has no record, until timedOut; then those count as failed, as do
+ * failed and unknown. Returns { action: 'poll' } or { action: 'done', failed }.
+ */
+function decidePromote(results, timedOut) {
+  const open = (r) => r.touched && (r.classification.kind === 'pending' || r.classification.kind === 'none');
+  if (!timedOut && results.some(open)) return { action: 'poll' };
+  return { action: 'done', failed: results.filter((r) => r.touched && r.classification.kind !== 'ready').length };
+}
+
+function promoteLine(unit, { touched, classification: c, sha, last, timedOutMin = 0 }) {
   if (!touched) return `- \`${unit}\`: not touched`;
   const short = (s) => String(s).slice(0, 7);
   switch (c.kind) {
     case 'ready': return `- \`${unit}\`: success ${c.url} (${short(sha)})`;
     case 'failed': return `- \`${unit}\`: ${c.state} ${c.url} (${short(sha)})`;
-    case 'pending': return `- \`${unit}\`: ${c.state} (${short(sha)})`;
-    case 'none': return `- \`${unit}\`: no staging deployment covers ${short(last)}`;
+    case 'pending': return `- \`${unit}\`: ${timedOutMin ? 'TIMEOUT still ' : ''}${c.state} (${short(sha)})`;
+    case 'none': return `- \`${unit}\`: no staging deployment covers ${short(last)}${timedOutMin ? ` after ${timedOutMin} min` : ''}`;
     default: return `- \`${unit}\`: unknown state ${c.state} (${short(sha)})`;
   }
 }
@@ -228,28 +242,40 @@ async function promoteCheck(argv) {
   const api = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   const cwd = process.env.REPO_ROOT || process.cwd();
-  const deadline = Date.now() + 120_000;
-  // ponytail: first 100 staging deployments; paginate if a consumer ever posts more between promotes
-  const deps = await fetchJson(`${api}/repos/${repo}/deployments?${new URLSearchParams({
-    environment: args.environment, task: 'deploy', per_page: '100',
-  })}`, headers, deadline);
-  if (!Array.isArray(deps)) throw new Error('deployments response is not an array');
-  const stagingOnly = deps.filter((d) => d.environment === args.environment);
-  let failed = 0;
-  for (const u of args.units) {
+  const started = Date.now();
+  const deadline = started + args.timeoutMin * 60_000;
+  // The unit's last touching commit does not change between polls.
+  const lasts = args.units.map((u) => {
     const gl = spawnSync('git', ['log', '-1', '--format=%H', `${args.productionRef}..${args.head}`, '--', ...u.paths], { cwd, encoding: 'utf8' });
     if (gl.status !== 0) throw new Error(`git log failed: ${String(gl.stderr).trim().slice(0, 200)}`);
-    const last = gl.stdout.trim();
-    if (!last) { console.log(promoteLine(u.name, { touched: false })); continue; }
-    const dep = pickCovering(stagingOnly, u.name, makeCovers(last, args.head, cwd));
-    const statuses = dep ? await fetchJson(`${api}/repos/${repo}/deployments/${dep.id}/statuses?per_page=100`, headers, deadline) : [];
-    if (!Array.isArray(statuses)) throw new Error('statuses response is not an array');
-    const classification = classify(dep, statuses);
-    console.log(promoteLine(u.name, { touched: true, classification, sha: dep && dep.sha, last }));
-    if (classification.kind !== 'ready') failed++;
+    return gl.stdout.trim();
+  });
+  for (;;) {
+    // ponytail: first 100 staging deployments; paginate if a consumer ever posts more between promotes
+    const deps = await fetchJson(`${api}/repos/${repo}/deployments?${new URLSearchParams({
+      environment: args.environment, task: 'deploy', per_page: '100',
+    })}`, headers, deadline + 60_000);
+    if (!Array.isArray(deps)) throw new Error('deployments response is not an array');
+    const stagingOnly = deps.filter((d) => d.environment === args.environment);
+    const results = [];
+    for (let i = 0; i < args.units.length; i++) {
+      const last = lasts[i];
+      if (!last) { results.push({ name: args.units[i].name, touched: false }); continue; }
+      const dep = pickCovering(stagingOnly, args.units[i].name, makeCovers(last, args.head, cwd));
+      const statuses = dep ? await fetchJson(`${api}/repos/${repo}/deployments/${dep.id}/statuses?per_page=100`, headers, deadline + 60_000) : [];
+      if (!Array.isArray(statuses)) throw new Error('statuses response is not an array');
+      results.push({ name: args.units[i].name, touched: true, classification: classify(dep, statuses), sha: dep && dep.sha, last });
+    }
+    const timedOut = Date.now() >= deadline;
+    const verdict = decidePromote(results, timedOut);
+    if (verdict.action === 'done') {
+      for (const r of results) console.log(promoteLine(r.name, { ...r, timedOutMin: timedOut ? args.timeoutMin : 0 }));
+      console.log(verdict.failed ? `PROMOTE-GATE FAILED ${verdict.failed} unit(s)` : 'PROMOTE-GATE ok');
+      return verdict.failed ? 1 : 0;
+    }
+    console.error(`${Math.round((Date.now() - started) / 1000)}s: waiting on staging deployments, polling again in ${POLL_MS / 1000}s`);
+    await sleepUntil(POLL_MS, deadline);
   }
-  console.log(failed ? `PROMOTE-GATE FAILED ${failed} unit(s)` : 'PROMOTE-GATE ok');
-  return failed ? 1 : 0;
 }
 
 async function main() {
@@ -299,7 +325,7 @@ async function main() {
 
 module.exports = {
   parseArgs, recordUnit, recordMatches, newestMatching, classify, decide,
-  parsePromoteArgs, makeCovers, pickCovering, promoteLine,
+  parsePromoteArgs, makeCovers, pickCovering, promoteLine, decidePromote,
 };
 
 // process.exitCode, not process.exit(): the last stdout line is the verdict.
