@@ -99,6 +99,42 @@ this does not catch a fixture drifting out of sync with the reusable
 workflows' actual inputs; it does keep the fixtures syntactically valid and
 they remain the canonical, runnable examples of both modes.
 
+## Deploy targets
+
+Two ways to ship. forge-ci never deploys, migrates, or holds cloud credentials in either.
+
+| | `vercel` (existing) | `handoff` (new in 1.5.0) |
+| --- | --- | --- |
+| Who deploys | Vercel, from the git push | The consumer's own deploy workflow (any cloud, any tool) |
+| Who migrates | `migrate.yml` (Supabase ledger) | The consumer's own deploy workflow |
+| What forge-ci watches | `deploy-status.yml` waits for the Vercel deployment | `deployment-status.yml` reads the GitHub Deployment the consumer posts; `promote.yml` can gate on it |
+| Callers | gates, open-pr, cross-model-review, migrate, deploy-status, promote | gates, open-pr, cross-model-review, promote, deployment-status (no `migrate`, no `deploy-status`) |
+
+Vercel also posts GitHub Deployment statuses, but existing Vercel callers stay
+on `deploy-status.yml` in 1.5.0. Canonical handoff example:
+`test/fixtures/consumer-handoff/.github/workflows/` (the five callers plus a
+`deploy.yml` stub of the contract below).
+
+### The handoff contract
+
+The consumer's deploy workflow, on every push to the integration branch or the production branch:
+
+- creates a GitHub Deployment with ref = the pushed SHA, environment = the target name (default staging for the integration branch and production for the production branch, both configurable), task: deploy, auto_merge: false, required_contexts: [];
+- posts in_progress when it starts and then exactly one terminal status: success (with environment_url) or failure/error (with log_url pointing at the run);
+- may post one Deployment per deployable unit (for example web, api, worker), which is distinguished by a payload.unit field, or a single one for the whole app.
+
+That is the entire contract.
+
+A Deployment without `payload.unit` counts as unit `app`.
+
+### Migration drift on handoff repos
+
+The offline `check-migration-drift.cjs` (the `gates` drift job) accepts
+Drizzle-style `0000_name.sql` files in any `migrations-dir` (for example
+`db/migrations`). Its `--check-db` mode reads the Supabase `_migration_log`
+ledger only: a handoff consumer owns its own ledger, so it must not pass
+`--check-db`.
+
 ## Workflows
 
 Each reusable workflow's `on.workflow_call.inputs` / `.secrets` block is the
@@ -198,7 +234,8 @@ the ledger. Declares **no** `secrets:` block — it reads the
 environment-scoped `secrets.DATABASE_URL` from the GitHub Environment
 matching the branch (`staging-db` for the integration branch,
 `production-db` for the production branch), so its caller must pass
-`secrets: inherit` rather than naming secrets explicitly.
+`secrets: inherit` rather than naming secrets explicitly. Handoff consumers
+(see "Deploy targets") do not call it.
 
 | Input | Type | Default | Required |
 | --- | --- | --- | --- |
@@ -259,6 +296,35 @@ comma-separated list of path prefixes that project's deploy depends on).
 | `app-id` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 | `app-private-key` | no; unused since 1.4.0 (kept so existing callers stay valid) |
 
+### `deployment-status.yml`
+
+Handoff targets only (see "Deploy targets"). Caller job id: `status`; check
+name `status / deployment status (<unit>)`. One matrix job per unit waits for
+the unit's GitHub Deployment on the pushed SHA and environment, and fails
+unless its newest record ends `success`. A unit the push did not touch is
+skipped unless a record exists. On the production branch a failure files a
+`deploy-failure` issue. Declares no `secrets:` block; it uses `GITHUB_TOKEN`.
+
+The calling job must grant `contents: read`, `deployments: read` and
+`issues: write`. This is a separate workflow rather than a mode of
+`deploy-status.yml` because GitHub checks a called job's permissions against
+the caller's grant when the run is created, before any `if:`; existing
+`deploy-status.yml` callers grant only `contents: read` and `issues: write`.
+
+| Input | Type | Default | Required |
+| --- | --- | --- | --- |
+| `forge-ci-ref` | string | — | yes |
+| `integration-branch` | string | — | yes |
+| `production-branch` | string | `main` | no |
+| `environments` | string | `{"staging":"staging","production":"production"}` | no |
+| `units` | string | `[{"name":"app","paths":"."}]` | no |
+| `timeout-minutes` | number | `30` (max 55) | no |
+
+`environments` maps the integration and production branch to the Deployment
+`environment` name. `units` is a JSON array of `{name, paths}` (`paths` is a
+comma-separated list of path prefixes whose changes mean the unit must have
+deployed); `name` matches `payload.unit`.
+
 ### `promote.yml`
 
 Caller job id: `promote`. Two-tier only: opens the staging→production PR.
@@ -272,6 +338,19 @@ promotion step; `main` is both branches).
 | `production-branch` | string | `main` | no |
 | `migrations-dir` | string | `supabase/migrations` | no |
 | `pr-title` | string | `Promote staging to production` | no |
+| `require-staging-deployment` | boolean | `false` | no |
+| `units` | string | `[{"name":"app","paths":"."}]` | no |
+| `staging-environment` | string | `staging` | no |
+
+With `require-staging-deployment: true` (handoff targets), for each unit whose
+paths changed in `origin/<production>..<integration tip>` the run waits (polls
+every 20 s, up to 30 min) for the newest staging Deployment of that unit whose
+SHA lies between the unit's last touching commit and the tip, and fails if any
+is not `success`. Every unit is listed in a `### Staging deployments` section
+of the promote PR body. It reads Deployments with the promote App token, so
+the `forge-ci-app` GitHub App needs repository permission **Deployments:
+read** before a caller turns this on. The job's own permissions stay
+`contents: read`. Off by default; off changes nothing.
 
 | Secret | Required |
 | --- | --- |

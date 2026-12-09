@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (#15, #16, #17 merged; 1.4.0 release; repo public)
+**Last pruned:** 2026-12-09 (opened the 1.5.0 deploy-targets thread; nothing else changed)
 
 ## Current state
 
@@ -17,6 +17,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
+- Branch `feat/deploy-handoff`: 1.5.0 deploy targets (`deployment-status.yml`, promote
+  `require-staging-deployment`, `consumer-handoff` fixture). Plan
+  `docs/plans/2026-12-09-deploy-handoff.md`. Not pushed; draft PR on Andy's go.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
@@ -55,3 +58,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
   tag `v1.4.0`, move `v1`.
 - Andy: xAI credits / spending limit for the review key.
+- Andy: grant the `forge-ci-app` GitHub App repository permission Deployments: read before
+  any caller sets `require-staging-deployment: true`.
+- NetNerd-Ventures/forge needs a matching change: a `deploy.target: vercel | handoff`
+  setting in `.forge/config.json`, with the generator emitting the handoff caller set and
+  the `deploy.yml` stub. Not edited from this session.

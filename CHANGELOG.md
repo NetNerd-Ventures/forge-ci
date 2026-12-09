@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0
+
+Deploy targets: repos that deploy themselves (any cloud) can use forge-ci without Vercel or Supabase. forge-ci still never deploys, migrates, or holds cloud credentials.
+
+- No existing caller changes: `deploy-status.yml` and `migrate.yml` are untouched; promote's new inputs default off.
+- New `deployment-status.yml` (caller job id `status`): reads the GitHub Deployment the consumer's own deploy workflow posts for the pushed SHA and fails unless it ends `success`. A separate workflow because its caller must grant `deployments: read`, which GitHub checks against the caller's grant at run creation; no secrets, `timeout-minutes` max 55.
+- New `scripts/wait-for-github-deployment.cjs` (with `test/_test-wait-for-github-deployment.cjs`). `wait-for-vercel-deploy.cjs` now exports `fetchJson` and `sleepUntil`; no behaviour change.
+- `promote.yml`: opt-in `require-staging-deployment` (plus `units`, `staging-environment`) gates the promote on a green staging Deployment per touched unit and lists them in the PR body. The `forge-ci-app` App needs Deployments: read first; job permissions unchanged.
+- New fixture `test/fixtures/consumer-handoff/` with a `deploy.yml` stub of the contract; README "Deploy targets" documents it.
+- Drift: the offline check accepts Drizzle-style `0000_name.sql` in any `migrations-dir`. `--check-db` still reads the Supabase `_migration_log` ledger only, so handoff consumers must not pass it.
+
 ## 1.4.0 — 2026-12-08
 
 The repo is public (wiki off) as of 2026-12-08, so any GitHub organization can call these workflows. #15, #16, #17.

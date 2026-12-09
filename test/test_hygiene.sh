@@ -111,3 +111,14 @@ for needle in "deployments: write" "required_contexts" "auto_merge" "in_progress
   assert_contains "$ho_dep" "$needle" "handoff deploy contains $needle"
 done
 assert_eq "" "$(grep -rnE 'id-token|aws-actions|azure/|google-github-actions|\b[0-9]{12}\b' test/fixtures/consumer-handoff 2>/dev/null || true)" "handoff fixture has no cloud identity or account ids"
+
+# Docs: README documents the deploy targets between "Two modes" and "Workflows"; CHANGELOG has 1.5.0.
+readme=$(cat README.md)
+for needle in "## Deploy targets" "deployment-status.yml" "require-staging-deployment" "payload.unit"; do
+  assert_contains "$readme" "$needle" "README contains $needle"
+done
+ln_two=$(grep -n '^## Two modes$' README.md | head -1 | cut -d: -f1)
+ln_dt=$(grep -n '^## Deploy targets$' README.md | head -1 | cut -d: -f1)
+ln_wf=$(grep -n '^## Workflows$' README.md | head -1 | cut -d: -f1)
+assert_eq "yes" "$([ "${ln_two:-0}" -gt 0 ] && [ "${ln_dt:-0}" -gt "${ln_two:-0}" ] && [ "${ln_dt:-0}" -lt "${ln_wf:-0}" ] && echo yes || echo no)" "README: Deploy targets sits between Two modes and Workflows"
+assert_contains "$(cat CHANGELOG.md)" "## 1.5.0" "CHANGELOG has a 1.5.0 entry"
