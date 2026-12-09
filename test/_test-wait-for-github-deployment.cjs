@@ -15,7 +15,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const mod = require(path.resolve(__dirname, '..', 'scripts', 'wait-for-github-deployment.cjs'));
-const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide, promoteLine, pickCovering, makeCovers, parsePromoteArgs, decidePromote } = mod;
+const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide, promoteLine, pickCovering, makeCovers, parsePromoteArgs, decidePromote, makeSkipCheck } = mod;
 
 let pass = 0;
 const fail = [];
@@ -243,6 +243,31 @@ async function promoteStdoutCase() {
   fs.rmSync(repo, { recursive: true, force: true });
   eq(out.stdout.trim().split('\n'), [`- \`web\`: success https://e (${head.slice(0, 7)})`, 'PROMOTE-GATE ok'], 'promote-check stdout: unit lines and verdict only, case-insensitive env');
   ok(/retry 1\//.test(out.stderr), 'promote-check retry log went to stderr');
+}
+
+// ── makeSkipCheck: SKIPPED only when the push range is known ────────────────
+// A web change followed by a docs-only commit, pushed together. With the real
+// push base the web paths changed; falling back to <sha>^ would see only the
+// docs commit and wrongly allow SKIPPED for a unit that has no record.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skip-check-'));
+  const g = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@example.com'); g('config', 'user.name', 't');
+  const commit = (file, msg) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), msg);
+    g('add', '-A'); g('commit', '-qm', msg);
+    return g('rev-parse', 'HEAD').stdout.trim();
+  };
+  const c0 = commit('README.md', 'c0');
+  commit('apps/web/index.js', 'c1');
+  const c2 = commit('docs/notes.md', 'c2');
+  const quiet = (fn) => { const l = console.log; console.log = () => {}; try { return fn(); } finally { console.log = l; } };
+  eq(quiet(() => makeSkipCheck(c0, c2, ['apps/web'], dir)()), false, 'skip check: known base, web changed in range -> not skippable');
+  eq(quiet(() => makeSkipCheck(c0, c2, ['apps/api'], dir)()), true, 'skip check: known base, api untouched -> skippable');
+  eq(quiet(() => makeSkipCheck(null, c2, ['apps/api'], dir)()), false, 'skip check: no base (first push) -> never skippable');
+  eq(quiet(() => makeSkipCheck(OTHER, c2, ['apps/api'], dir)()), false, 'skip check: base not in checkout (force push) -> never skippable');
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 // ── report ─────────────────────────────────────────────────────────────────

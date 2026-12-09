@@ -49,12 +49,31 @@
  * is a one-shot subcommand used by promote.yml; see promoteCheck below.
  *
  * The diff is `git diff --quiet <base> <sha> -- <paths>` from REPO_ROOT, same
- * as wait-for-vercel-deploy.cjs (whose makeDiffEmpty it reuses).
+ * as wait-for-vercel-deploy.cjs (whose makeDiffEmpty it reuses), except that
+ * an unknown --base never falls back to <sha>^: see makeSkipCheck.
  */
 'use strict';
 
 const { spawnSync } = require('child_process');
 const { makeDiffEmpty, fetchJson, sleepUntil } = require('./wait-for-vercel-deploy.cjs');
+
+/**
+ * The SKIPPED thunk. Unlike Vercel, a unit with no record has nothing else to
+ * vouch for the skip, so the diff must cover exactly the pushed commits: with
+ * no base (first push) or a base this checkout lacks (force push), falling
+ * back to <sha>^ could miss an earlier commit of the push, so the unit is
+ * never skippable and a missing record times out red.
+ */
+function makeSkipCheck(base, sha, paths, cwd) {
+  const known = base && spawnSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd }).status === 0;
+  if (known) return makeDiffEmpty(base, sha, paths, cwd);
+  let noted = false;
+  return () => {
+    if (!noted) console.log(`note: push base ${base || '(none)'} is unknown here, so ${paths.join(' ')} cannot be shown unchanged; no SKIPPED without a record`);
+    noted = true;
+    return false;
+  };
+}
 
 const POLL_MS = 20_000;
 const SHA40_RE = /^[0-9a-f]{40}$/;
@@ -307,7 +326,7 @@ async function main() {
   const listUrl = `${api}/repos/${repo}/deployments?${new URLSearchParams({
     sha: args.sha, environment: args.environment, task: 'deploy', per_page: '100',
   })}`;
-  const diffEmpty = makeDiffEmpty(args.base, args.sha, args.paths, process.env.REPO_ROOT || process.cwd());
+  const diffEmpty = makeSkipCheck(args.base, args.sha, args.paths, process.env.REPO_ROOT || process.cwd());
   const timeoutMs = args.timeoutMin * 60_000;
   const graceMs = args.graceMin * 60_000;
   const started = Date.now();
@@ -337,7 +356,7 @@ async function main() {
 
 module.exports = {
   parseArgs, recordUnit, recordMatches, newestMatching, classify, decide,
-  parsePromoteArgs, makeCovers, pickCovering, promoteLine, decidePromote,
+  parsePromoteArgs, makeCovers, pickCovering, promoteLine, decidePromote, makeSkipCheck,
 };
 
 // process.exitCode, not process.exit(): the last stdout line is the verdict.

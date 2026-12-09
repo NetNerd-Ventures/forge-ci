@@ -24,7 +24,10 @@ name: Deployment status
 #   - A record beats the diff: a unit the push did not touch is SKIPPED only
 #     when no record exists; a record that failed is red regardless. For such
 #     a unit the watcher waits the 3-minute grace for a record, then reports
-#     SKIPPED; a record arriving after the grace is not waited for.
+#     SKIPPED; a record arriving after the grace is not waited for. "Did not
+#     touch" needs the real push range: when github.event.before is all zeros
+#     (first push) or missing from the checkout (force push), no unit is
+#     skippable and a missing record times out red.
 #   - No record for a unit the push changed is never green: the script times
 #     out red after `inputs.timeout-minutes` (at most 55; the job limit is 60).
 #   - No secrets: the job uses GITHUB_TOKEN only, with `deployments: read`.

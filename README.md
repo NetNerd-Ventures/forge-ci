@@ -309,7 +309,9 @@ unless its newest record ends `success`. No record for a unit the push
 changed is never green (it times out red). For a unit the push did not
 change, the watcher waits a 3-minute grace for a record and then reports
 SKIPPED; a record arriving after the grace is not waited for, and a record
-that exists (even a failed one) always beats the diff. On the production branch a failure files a
+that exists (even a failed one) always beats the diff. On a first push or a
+force push the push range is unknown, so no unit is skipped: a unit without a
+record times out red. On the production branch a failure files a
 `deploy-failure` issue. Declares no `secrets:` block; it uses `GITHUB_TOKEN`.
 
 The calling job must grant `contents: read`, `deployments: read` and
