@@ -6,7 +6,7 @@ name: Deployment status
 # forge-ci does not deploy. The consumer's deploy workflow (any cloud, any
 # tool) creates a GitHub Deployment for the pushed commit and reports its
 # result through the Deployments API: the handoff contract documented in
-# README "Deployment status". This workflow reads that record and turns its
+# README "Deploy targets". This workflow reads that record and turns its
 # terminal state into a check, so a failed deploy is red where people look
 # instead of a log nobody opened.
 #
@@ -22,9 +22,11 @@ name: Deployment status
 #     record is re-checked, so a staging Deployment of the same commit never
 #     satisfies a production check. The newest Deployment for the SHA decides.
 #   - A record beats the diff: a unit the push did not touch is SKIPPED only
-#     when no record exists; a record that failed is red regardless.
-#   - No record is never green: the script times out red after
-#     `inputs.timeout-minutes` (at most 55; the job limit is 60).
+#     when no record exists; a record that failed is red regardless. For such
+#     a unit the watcher waits the 3-minute grace for a record, then reports
+#     SKIPPED; a record arriving after the grace is not waited for.
+#   - No record for a unit the push changed is never green: the script times
+#     out red after `inputs.timeout-minutes` (at most 55; the job limit is 60).
 #   - No secrets: the job uses GITHUB_TOKEN only, with `deployments: read`.
 #     forge-ci holds no cloud credentials and uses no OIDC federation.
 #   - Why not a mode of deploy-status.yml: GitHub validates a called

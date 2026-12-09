@@ -4,7 +4,7 @@
 
 # No source-project-specific value may survive extraction (CHANGELOG.md excepted).
 hits=$(grep -rniE 'lolliforce|LF_CI_APP|agency-admin|agency-portal|jr-law|platform/supabase|@lolliforce/ui' \
-  --exclude=CHANGELOG.md --exclude=test_hygiene.sh --exclude-dir=.git --exclude-dir=node_modules . || true)
+  --exclude=CHANGELOG.md --exclude=test_hygiene.sh --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.superpowers . || true)
 assert_eq "" "$hits" "no source-project-specific strings remain"
 
 for wf in gates open-pr cross-model-review migrate deploy-status deployment-status promote; do
@@ -107,9 +107,13 @@ ho_ds=$(cat "$ho/deployment-status.yml" 2>/dev/null || true)
 assert_contains "$ho_ds" "deployments: read" "handoff deployment-status grants deployments: read"
 assert_eq "3" "$(grep -o '"name":' <<< "$ho_ds" | wc -l | tr -d ' ')" "handoff deployment-status declares three units"
 ho_dep=$(cat "$ho/deploy.yml" 2>/dev/null || true)
-for needle in "deployments: write" "required_contexts" "auto_merge" "in_progress" "log_url" "environment_url"; do
+for needle in "deployments: write" "required_contexts" "auto_merge" "in_progress" "log_url" "environment_url" "cancelled()" "steps.deployment.outputs.id != ''"; do
   assert_contains "$ho_dep" "$needle" "handoff deploy contains $needle"
 done
+promote_yml=$(cat .github/workflows/promote.yml)
+assert_contains "$promote_yml" "Vercel builds \\\`\$PRODUCTION\\\`, \\\`migrate\\\` applies any pending migrations to the production database, and \\\`deploy-status\\\` verifies the deploy." "promote body keeps the Vercel text when require-staging is off"
+assert_contains "$promote_yml" "\\\`deployment-status\\\` verifies each unit." "promote body has handoff text when require-staging is on"
+assert_contains "$promote_yml" "status / deployment status (*)" "promote checklist names the handoff check"
 assert_eq "" "$(grep -rnE 'id-token|aws-actions|azure/|google-github-actions|\b[0-9]{12}\b' test/fixtures/consumer-handoff 2>/dev/null || true)" "handoff fixture has no cloud identity or account ids"
 
 # Docs: README documents the deploy targets between "Two modes" and "Workflows"; CHANGELOG has 1.5.0.

@@ -48,7 +48,7 @@ jobs:
         run: echo "deploy $UNIT"
 
       - name: Report success
-        if: success()
+        if: success() && steps.deployment.outputs.id != ''
         env:
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
         run: |
@@ -58,11 +58,14 @@ jobs:
             | gh api "repos/$GH_REPO/deployments/$DEPLOYMENT_ID/statuses" --input -
 
       - name: Report failure
-        if: failure()
+        if: (failure() || cancelled()) && steps.deployment.outputs.id != ''
         env:
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
+          state=failure
+          if [ "$JOB_STATUS" = "cancelled" ]; then state=error; fi
           log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          jq -n --arg url "$log_url" '{state: "failure", log_url: $url}' \
+          jq -n --arg state "$state" --arg url "$log_url" '{state: $state, log_url: $url}' \
             | gh api "repos/$GH_REPO/deployments/$DEPLOYMENT_ID/statuses" --input -

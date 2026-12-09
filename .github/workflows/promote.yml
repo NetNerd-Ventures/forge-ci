@@ -203,9 +203,19 @@ jobs:
           # Only $ahead, $tip and $PRODUCTION (a count, a SHA and a branch
           # name, none of them event-controlled text) expand inside the
           # heredoc; the commit and migration lists come from files.
+          # $ships and $gate_item are fixed text built here from the same
+          # branch names; the handoff target has no Vercel, migrate or
+          # deploy-status.
+          if [ "$REQUIRE_STAGING" = "true" ]; then
+            ships="the consumer's deploy workflow deploys \`$PRODUCTION\` and runs its migrations, and \`deployment-status\` verifies each unit."
+            gate_item="\`status / deployment status (*)\` green on the latest \`$INTEGRATION\` commit"
+          else
+            ships="Vercel builds \`$PRODUCTION\`, \`migrate\` applies any pending migrations to the production database, and \`deploy-status\` verifies the deploy."
+            gate_item="\`migrate\` and \`deploy-status\` green on the latest \`$INTEGRATION\` commit"
+          fi
           {
             cat <<EOF
-          Every commit below has merged to \`$INTEGRATION\` through the queue and is on the integration URL. Merging this PR ships all of them to production: Vercel builds \`$PRODUCTION\`, \`migrate\` applies any pending migrations to the production database, and \`deploy-status\` verifies the deploy.
+          Every commit below has merged to \`$INTEGRATION\` through the queue and is on the integration URL. Merging this PR ships all of them to production: $ships
 
           ### Commits
 
@@ -226,7 +236,7 @@ jobs:
           ### Approver's checklist
 
           - [ ] Staging QA done by: ...
-          - [ ] \`migrate\` and \`deploy-status\` green on the latest \`$INTEGRATION\` commit
+          - [ ] $gate_item
           - [ ] Approve and merge in the same sitting (a later integration-branch push dismisses the approval)
 
           ---
