@@ -10,6 +10,7 @@ Deploy targets: repos that deploy themselves (any cloud) can use forge-ci withou
 - `promote.yml`: opt-in `require-staging-deployment` (plus `units`, `staging-environment`) gates the promote on a green staging Deployment per touched unit and lists them in the PR body. The `forge-ci-app` App needs Deployments: read first; job permissions unchanged.
 - New fixture `test/fixtures/consumer-handoff/` with a `deploy.yml` stub of the contract; README "Deploy targets" documents it.
 - Drift: the offline check accepts Drizzle-style `0000_name.sql` in any `migrations-dir`. `--check-db` still reads the Supabase `_migration_log` ledger only, so handoff consumers must not pass it.
+- `cross-model-review`: project rules follow the `@AGENTS.md` import. Each `@AGENTS.md` line in `<base>:CLAUDE.md` is replaced by `<base>:AGENTS.md`, so a pointer CLAUDE.md (import plus Claude-only extras) now gives the reviewer the real rules; a missing CLAUDE.md falls back to AGENTS.md. A base with neither file now reviews with no project rules (it used to fail on `git show`). `--dry-run` prints `rules from:`.
 
 ## 1.4.0 — 2026-12-08
 

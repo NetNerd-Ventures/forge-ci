@@ -65,6 +65,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     OVERRIDE_LABEL,
     REVIEW_SCHEMA,
     buildPrompt,
+    projectRules,
     extractText,
     renderComment,
     loadConfig,
@@ -296,6 +297,23 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq((p.system + p.user).includes(String.fromCharCode(0x2014)), false, 'no em dashes in the prompt');
   }
 
+  {
+    const fake = (files) => (f) => (f in files ? files[f] : null);
+    eq(projectRules(fake({ 'CLAUDE.md': '# rules\nbe nice\n', 'AGENTS.md': 'A' })), { file: 'CLAUDE.md', text: '# rules\nbe nice\n' }, 'projectRules: real CLAUDE.md wins');
+    eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: import-only CLAUDE.md falls back to AGENTS.md');
+    eq(projectRules(fake({ 'CLAUDE.md': '\n  @AGENTS.md  \n\n', 'AGENTS.md': 'A' })).file, 'AGENTS.md', 'projectRules: blank lines and whitespace around the import are ignored');
+    eq(projectRules(fake({ 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: missing CLAUDE.md falls back to AGENTS.md');
+    eq(projectRules(fake({})), { file: '(none)', text: '' }, 'projectRules: both missing gives (none) and empty text');
+    eq(buildPrompt({ rules: '', file: '(none)', title: 'T', body: 'B', diff: 'D' }).system.includes('PROJECT RULES (none found'), true, 'buildPrompt: label for no rules is accurate');
+    eq(projectRules(fake({ 'CLAUDE.md': 'top\n@AGENTS.md\nextra\n', 'AGENTS.md': 'A' })), { file: 'CLAUDE.md + AGENTS.md', text: 'top\nA\nextra\n' }, 'projectRules: import plus extras inlines AGENTS.md in place');
+    const thisRepo = '@AGENTS.md\n\nClaude-only extras: none. Project notes, standing rules and commands live in AGENTS.md; do not re-copy them here.\n';
+    const r1 = projectRules(fake({ 'CLAUDE.md': thisRepo, 'AGENTS.md': '# forge-ci rules\n' }));
+    eq(r1.file === 'CLAUDE.md + AGENTS.md' && r1.text.startsWith('# forge-ci rules\n') && r1.text.includes('Claude-only extras'), true, 'projectRules: pointer CLAUDE.md with an extras line still carries AGENTS.md');
+    eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\nextra\n' })), { file: 'CLAUDE.md', text: '@AGENTS.md\nextra\n' }, 'projectRules: import with AGENTS.md missing keeps CLAUDE.md as is');
+    const p = buildPrompt({ rules: 'R', file: 'AGENTS.md', title: 'T', body: 'B', diff: 'D' });
+    eq(p.system.includes('PROJECT RULES (from AGENTS.md)'), true, 'buildPrompt: label names the chosen file');
+  }
+
   // ── vendor response extraction ──────────────────────────────────────────
 
   const good = JSON.stringify({ findings: [], would_do_differently: 'x' });
@@ -341,6 +359,53 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
       cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
     });
     eq(r.status === 0 && r.stdout.includes('base:            HEAD'), true, 'REPO_ROOT: dry-run runs git in the consumer');
+  }
+
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-agents-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '@AGENTS.md\n');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), '# real rules\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md'), true, 'dry-run: import-only CLAUDE.md reports rules from AGENTS.md');
+  }
+
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-none-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'x\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(r.status === 0 && r.stdout.includes('rules from:      (none)'), true, 'dry-run: neither file at base gives (none), no throw');
+    const bad = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'no-such-ref'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(bad.status !== 0, true, 'dry-run: a bad base ref still fails');
+  }
+
+  {
+    // Rules come from the base commit, never from the PR head or the working tree.
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-prov-'));
+    const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'B'.repeat(5000));
+    g('add', '.'); g('commit', '-qm', 'base');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'head\n');
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# head-only rules\n');
+    g('add', '.'); g('commit', '-qm', 'pr');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'dirty\n');
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    const sys = Number((r.stdout.match(/system (\d+) chars/) || [])[1]);
+    eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md') && sys > 5000, true, 'dry-run: rules are read from the base commit, not the PR head or the working tree');
   }
 
   // ── forge-ci fix round 1: advisory step summary, crash-path exit code ───

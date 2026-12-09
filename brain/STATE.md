@@ -16,11 +16,13 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
-- Branch `feat/deploy-handoff`: 1.5.0 deploy targets (`deployment-status.yml`, promote
-  `require-staging-deployment`, `consumer-handoff` fixture). Plan
-  `docs/plans/2026-12-09-deploy-handoff.md`. Not pushed; draft PR on Andy's go.
-- Branch `fix/review-rules-agents-md` (Task 7): cross-model-review reads AGENTS.md when
-  CLAUDE.md is only an `@` import. Separate PR; not pushed.
+- [#20](https://github.com/NetNerd-Ventures/forge-ci/pull/20) merged 2026-12-09: 1.5.0 handoff
+  deploy target (untagged). Before the live gate: `forge-ci-app` needs *Deployments: read*;
+  `deploy-status.yml` keeps a known `deploy-failure` label-creation race (fixed only in
+  `deployment-status.yml`), Andy to decide.
+- [#21](https://github.com/NetNerd-Ventures/forge-ci/pull/21) (draft): `cross-model-review`
+  follows the `@AGENTS.md` import in `<base>:CLAUDE.md` (falls back to AGENTS.md when
+  CLAUDE.md is missing).
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
