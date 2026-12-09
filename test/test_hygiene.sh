@@ -73,6 +73,7 @@ done
 # Matrix units fail concurrently on a first production failure; a losing
 # createLabel race (422 already_exists) must not drop that unit's issue.
 assert_contains "$ds_yml" "createErr.status !== 422" "deployment-status tolerates a concurrent label creation"
+assert_contains "$(cat .github/workflows/deploy-status.yml)" "createErr.status !== 422" "deploy-status tolerates a concurrent label creation"
 assert_eq "0" "$(grep -c 'secrets\.' <<< "$ds_yml")" "deployment-status reads no secrets"
 assert_eq "0" "$(grep -c '^    secrets:' <<< "$ds_yml")" "deployment-status declares no secrets block"
 assert_eq "0" "$(cat .github/workflows/*.yml | grep -c 'id-token')" "no workflow requests id-token"

@@ -212,14 +212,22 @@ jobs:
             ].join('\n');
 
             // Idempotent label creation: only a missing label is tolerated.
+            // Matrix projects can fail at the same moment; a sibling job that
+            // created the label first makes createLabel return 422, which is
+            // fine as long as the label now exists.
             try {
               await github.rest.issues.getLabel({ owner, repo, name: label });
             } catch (err) {
               if (err.status !== 404) throw err;
-              await github.rest.issues.createLabel({
-                owner, repo, name: label, color: 'b60205',
-                description: 'deploy-status.yml saw a Vercel deployment not go READY',
-              });
+              try {
+                await github.rest.issues.createLabel({
+                  owner, repo, name: label, color: 'b60205',
+                  description: 'deploy-status.yml saw a Vercel deployment not go READY',
+                });
+              } catch (createErr) {
+                if (createErr.status !== 422) throw createErr;
+                await github.rest.issues.getLabel({ owner, repo, name: label });
+              }
             }
 
             const open = await github.rest.issues.listForRepo({

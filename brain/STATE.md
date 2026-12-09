@@ -22,8 +22,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
-- `deploy-status.yml` has a known `deploy-failure` label-creation race when several jobs
-  fail at once (fixed only in `deployment-status.yml`); Andy to decide on a fix.
+- Branch `fix/deploy-status-label-race` (proposed 1.5.1): `deploy-status.yml` tolerates a
+  concurrent `deploy-failure` label creation. Draft PR; release on Andy's go.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
