@@ -244,15 +244,16 @@ async function sleepUntil(ms, deadline) {
   if (capped > 0) await sleep(capped);
 }
 
-async function fetchDeployments(url, token, deadline) {
+/** GET url with `headers`, retrying transient failures until `deadline`; resolves to the parsed JSON body. */
+async function fetchJson(url, headers, deadline) {
   let transient = 0;
   for (;;) {
     if (transient > 0 && Date.now() >= deadline) {
-      throw new Error(`gave up retrying the Vercel API at the deadline after ${transient} transient failure(s)`);
+      throw new Error(`gave up retrying the API at the deadline after ${transient} transient failure(s)`);
     }
     let res;
     try {
-      res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      res = await fetch(url, { headers });
     } catch (err) {
       // Network failure: the message carries no header, so it is safe to print.
       if (++transient > MAX_TRANSIENT_RETRIES) throw new Error(`fetch failed ${transient} times: ${err.message}`);
@@ -264,8 +265,8 @@ async function fetchDeployments(url, token, deadline) {
     const text = await res.text();
     if (res.ok) {
       let body;
-      try { body = JSON.parse(text); } catch { throw new Error(`v6 response is not JSON: ${text.slice(0, 200)}`); }
-      return body.deployments;
+      try { body = JSON.parse(text); } catch { throw new Error(`response is not JSON: ${text.slice(0, 200)}`); }
+      return body;
     }
     if (isTransientStatus(res.status)) {
       if (++transient > MAX_TRANSIENT_RETRIES) {
@@ -298,7 +299,7 @@ async function main() {
   console.log(`Waiting for ${args.projectId} ${args.target} deployment of ${args.sha} (timeout ${args.timeoutMin} min, grace ${args.graceMin} min)`);
 
   for (;;) {
-    const deployments = await fetchDeployments(url, token, deadline);
+    const { deployments } = await fetchJson(url, { Authorization: `Bearer ${token}` }, deadline);
     const classification = classifyDeployments(deployments, args.sha, args.target);
     const elapsedMs = Date.now() - started;
     const verdict = decide({ classification, diffEmpty, elapsedMs, graceMs, timeoutMs, sha: args.sha, paths });
@@ -313,7 +314,7 @@ async function main() {
 
 module.exports = {
   parseArgs, buildQuery, classifyDeployments, decide, isTransientStatus, recordMatchesTarget,
-  makeDiffEmpty, IGNORED_BUILD_STEP_MESSAGE, IGNORED_BUILD_STEP_RE,
+  makeDiffEmpty, fetchJson, sleepUntil, IGNORED_BUILD_STEP_MESSAGE, IGNORED_BUILD_STEP_RE,
 };
 
 // process.exitCode, not process.exit(): exit() can drop a pending stdout

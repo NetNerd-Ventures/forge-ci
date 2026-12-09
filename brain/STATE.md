@@ -5,24 +5,28 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (#15, #16, #17 merged; 1.4.0 release; repo public)
+**Last pruned:** 2026-12-09 (removed the v1.4.0 waiting lines; opened the 1.5.0 deploy-targets and review-rules threads)
 
 ## Current state
 
 - Public since 2026-12-08 (wiki off), MIT. Any GitHub organization can call the workflows;
   checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
 - 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
-  review only with exactly one key). `v1` moves to `v1.4.0` once this release PR merges
-  (Andy tags; the agent guard blocks tag moves).
+  review only with exactly one key). Released 2026-12-08 as `v1.4.0`.
 
 ## In flight
 
+- [#20](https://github.com/NetNerd-Ventures/forge-ci/pull/20) merged 2026-12-09: 1.5.0 handoff
+  deploy target (untagged). Before the live gate: `forge-ci-app` needs *Deployments: read*;
+  `deploy-status.yml` keeps a known `deploy-failure` label-creation race (fixed only in
+  `deployment-status.yml`), Andy to decide.
+- [#21](https://github.com/NetNerd-Ventures/forge-ci/pull/21) (draft): `cross-model-review`
+  follows the `@AGENTS.md` import in `<base>:CLAUDE.md` (falls back to AGENTS.md when
+  CLAUDE.md is missing).
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
   of `main` before it can land.
-- Branch `fix/review-rules-agents-md` (not pushed; draft PR on Andy's go):
-  `cross-model-review` follows the `@AGENTS.md` import in `<base>:CLAUDE.md` (falls back to AGENTS.md when CLAUDE.md is missing).
 
 ## Closed (checked via `gh pr view`)
 
@@ -47,6 +51,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
-  tag `v1.4.0`, move `v1`.
 - Andy: xAI credits / spending limit for the review key.
+- Andy: grant the `forge-ci-app` GitHub App repository permission Deployments: read before
+  any caller sets `require-staging-deployment: true`.
+- NetNerd-Ventures/forge needs a matching change: a `deploy.target: vercel | handoff`
+  setting in `.forge/config.json`, with the generator emitting the handoff caller set and
+  the `deploy.yml` stub. Not edited from this session.

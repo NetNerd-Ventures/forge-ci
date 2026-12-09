@@ -60,14 +60,14 @@ push/PR. actionlint v1.7.7 pinned there; `.actionlint.yaml` is the config.
 
 ## Layout
 
-- `.github/workflows/` — six `workflow_call` workflows: `gates`, `open-pr`,
-  `cross-model-review`, `migrate`, `deploy-status`, `promote` (two-tier
-  only), plus `self-test`. Design notes live as header comments in each file.
+- `.github/workflows/` — seven `workflow_call` workflows: `gates`, `open-pr`,
+  `cross-model-review`, `migrate`, `deploy-status`, `deployment-status`
+  (handoff targets), `promote` (two-tier only), plus `self-test`. Design notes live as header comments in each file.
 - `scripts/` — `migrate.sh`, `apply-rulesets.sh`, `check-migration-drift.cjs`,
-  `wait-for-vercel-deploy.cjs`, `cross-model-review.mjs` (+ `.config.json`).
+  `wait-for-vercel-deploy.cjs`, `wait-for-github-deployment.cjs`, `cross-model-review.mjs` (+ `.config.json`).
 - `rulesets/` — `integration.json`, `production.json` templates rendered by
   `apply-rulesets.sh`.
-- `test/fixtures/consumer-two-tier/`, `consumer-single-tier/` — canonical
+- `test/fixtures/consumer-two-tier/`, `consumer-single-tier/`, `consumer-handoff/` — canonical
   caller workflows; `fake-gh/` stubs `gh`. `test/lib.sh` = shell assertions.
 - `README.md` — the consumer-facing contract (inputs tables, secrets,
   prerequisites, two modes). `CHANGELOG.md` — one entry per release tag.
@@ -107,4 +107,4 @@ header comment.
 
 ## Plans
 
-No `docs/` directory. Non-trivial work gets a plan in `~/.claude/plans/`.
+Non-trivial work gets a plan in `docs/plans/`; finished ones move to `docs/plans/completed/`.

@@ -1,0 +1,15 @@
+name: deployment-status
+on:
+  push:
+    branches: [staging, main]
+permissions:
+  contents: read
+  deployments: read
+  issues: write
+jobs:
+  status:
+    uses: NetNerd-Ventures/forge-ci/.github/workflows/deployment-status.yml@v1
+    with:
+      forge-ci-ref: v1
+      integration-branch: staging
+      units: '[{"name":"web","paths":"apps/web"},{"name":"api","paths":"apps/api"},{"name":"worker","paths":"apps/worker"}]'

@@ -1,0 +1,18 @@
+name: promote
+on:
+  push:
+    branches: [staging]
+permissions:
+  contents: read
+jobs:
+  promote:
+    uses: NetNerd-Ventures/forge-ci/.github/workflows/promote.yml@v1
+    with:
+      forge-ci-ref: v1
+      integration-branch: staging
+      migrations-dir: db/migrations
+      require-staging-deployment: true
+      units: '[{"name":"web","paths":"apps/web"},{"name":"api","paths":"apps/api"},{"name":"worker","paths":"apps/worker"}]'
+    secrets:
+      app-id: ${{ secrets.FORGE_CI_APP_ID }}
+      app-private-key: ${{ secrets.FORGE_CI_APP_PRIVATE_KEY }}
