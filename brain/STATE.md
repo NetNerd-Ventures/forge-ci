@@ -20,6 +20,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - Branch `feat/deploy-handoff`: 1.5.0 deploy targets (`deployment-status.yml`, promote
   `require-staging-deployment`, `consumer-handoff` fixture). Plan
   `docs/plans/2026-12-09-deploy-handoff.md`. Not pushed; draft PR on Andy's go.
+- Branch `fix/review-rules-agents-md` (Task 7): cross-model-review reads AGENTS.md when
+  CLAUDE.md is only an `@` import. Separate PR; not pushed.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
@@ -46,17 +48,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15), [#17](https://github.com/NetNerd-Ventures/forge-ci/pull/17),
   [#16](https://github.com/NetNerd-Ventures/forge-ci/pull/16) — merged 2026-12-08, released as `v1.4.0`.
 
-## Open tasks
-
-- `scripts/cross-model-review.mjs` reads only `<base>:CLAUDE.md` as project rules. Repos
-  whose CLAUDE.md is now just `@AGENTS.md` (loom, council, and these context PRs) hand the
-  reviewer an empty rule set. Needs a script change (read AGENTS.md, or follow the `@`
-  import) in a separate PR.
-
 ## Waiting on someone
 
-- Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
-  tag `v1.4.0`, move `v1`.
 - Andy: xAI credits / spending limit for the review key.
 - Andy: grant the `forge-ci-app` GitHub App repository permission Deployments: read before
   any caller sets `require-staging-deployment: true`.

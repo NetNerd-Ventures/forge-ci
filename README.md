@@ -14,9 +14,10 @@ explicitly passes.
 ## Public repo, any organization
 
 This repo is public (MIT). Any repo, in any organization, can `uses:` its
-workflows at a tag. Four workflows (`gates.yml`'s drift job,
-`cross-model-review.yml`, `migrate.yml`, `deploy-status.yml`) also check this
-repo out into `.forge-ci/` to run its scripts; since 1.4.0 they do that with
+workflows at a tag. Five workflows (`gates.yml`'s drift job,
+`cross-model-review.yml`, `migrate.yml`, `deploy-status.yml`,
+`deployment-status.yml`), and `promote.yml` when `require-staging-deployment`
+is on, also check this repo out into `.forge-ci/` to run its scripts; since 1.4.0 they do that with
 the caller's own `GITHUB_TOKEN`, which can read a public repo, so they need
 no GitHub App.
 
@@ -26,14 +27,15 @@ promote PR's author). The consumer's organization creates and installs its
 own App and stores its credentials as that org's `FORGE_CI_APP_ID` /
 `FORGE_CI_APP_PRIVATE_KEY` secrets.
 
-If this repo ever goes private again, the four checkouts need an App token
+If this repo ever goes private again, those checkouts need an App token
 again (see the 1.3.x workflows).
 
 ## The `forge-ci-ref` rule
 
 Every reusable workflow declares a required `forge-ci-ref` input. Workflows
 that run scripts (`gates.yml`'s drift job, `cross-model-review.yml`,
-`migrate.yml`, `deploy-status.yml`) check forge-ci out into `.forge-ci/` at
+`migrate.yml`, `deploy-status.yml`, `deployment-status.yml`, and `promote.yml` with
+`require-staging-deployment: true`) check forge-ci out into `.forge-ci/` at
 that ref before running any script, so those jobs always execute the scripts
 that shipped with the exact `forge-ci-ref` they were called with — not
 whatever the caller's `@vN` tag happens to resolve to at call time for
@@ -301,8 +303,11 @@ comma-separated list of path prefixes that project's deploy depends on).
 Handoff targets only (see "Deploy targets"). Caller job id: `status`; check
 name `status / deployment status (<unit>)`. One matrix job per unit waits for
 the unit's GitHub Deployment on the pushed SHA and environment, and fails
-unless its newest record ends `success`. A unit the push did not touch is
-skipped unless a record exists. On the production branch a failure files a
+unless its newest record ends `success`. No record for a unit the push
+changed is never green (it times out red). For a unit the push did not
+change, the watcher waits a 3-minute grace for a record and then reports
+SKIPPED; a record arriving after the grace is not waited for, and a record
+that exists (even a failed one) always beats the diff. On the production branch a failure files a
 `deploy-failure` issue. Declares no `secrets:` block; it uses `GITHUB_TOKEN`.
 
 The calling job must grant `contents: read`, `deployments: read` and
@@ -373,7 +378,8 @@ Before the callers above can go green, a consumer repo needs:
   `review / cross-model review` check outright — in `required: true`
   (two-tier) mode that blocks merge; in advisory mode the check still fails,
   it just does not gate the ruleset.
-- **GitHub Environments** — `staging-db` and `production-db` (two-tier) or
+- **GitHub Environments** (Vercel + Supabase target only; handoff consumers
+  migrate in their own deploy workflow) — `staging-db` and `production-db` (two-tier) or
   `production-db` only (single-tier), each holding the `DATABASE_URL` secret
   `migrate.yml` reads. See "Secrets" below for the exact scoping.
 - **A lockfile matching `package-manager`** — `gates.yml`'s `setup-node`
@@ -381,7 +387,11 @@ Before the callers above can go green, a consumer repo needs:
   `npm` consumer needs `package-lock.json`, a `pnpm` consumer needs
   `pnpm-lock.yaml`, a `bun` consumer needs `bun.lockb`/`bun.lock`.
 - **The org secrets and `VERCEL_TOKEN`** already listed under "Secrets"
-  below.
+  below (`VERCEL_TOKEN` is Vercel target only).
+- **Handoff target only:** the `deployment-status.yml` caller job grants
+  `deployments: read` (with `contents: read` and `issues: write`), and the
+  `forge-ci-app` GitHub App needs the *Deployments: read* repository
+  permission only when `promote.yml` sets `require-staging-deployment: true`.
 
 ## Ruleset script usage
 
@@ -422,7 +432,7 @@ Per-repo secrets, set directly on the consumer repo:
   production branch first, and with `integration-branch == production-branch`
   that branch always resolves to `production-db`, so `staging-db` is never
   selected.
-- `VERCEL_TOKEN`.
+- `VERCEL_TOKEN` (Vercel target only).
 
 ### Rotation
 
