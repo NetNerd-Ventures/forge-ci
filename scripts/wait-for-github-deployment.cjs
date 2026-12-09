@@ -244,14 +244,22 @@ async function promoteCheck(argv) {
   try { return await promoteCheckBody(argv); } finally { console.log = realLog; }
 }
 
-async function promoteCheckBody(argv) {
-  const args = parsePromoteArgs(argv);
+/** API base, repo and headers from the environment; null (after saying why) when a required variable is missing. */
+function githubEnv() {
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
-  if (!token) { console.error('GITHUB_TOKEN is not set'); return 2; }
-  if (!repo) { console.error('GITHUB_REPOSITORY is not set'); return 2; }
+  if (!token) { console.error('GITHUB_TOKEN is not set'); return null; }
+  if (!repo) { console.error('GITHUB_REPOSITORY is not set'); return null; }
   const api = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  return { api, repo, headers };
+}
+
+async function promoteCheckBody(argv) {
+  const args = parsePromoteArgs(argv);
+  const gh = githubEnv();
+  if (!gh) return 2;
+  const { api, repo, headers } = gh;
   const cwd = process.env.REPO_ROOT || process.cwd();
   const started = Date.now();
   const deadline = started + args.timeoutMin * 60_000;
@@ -292,16 +300,9 @@ async function promoteCheckBody(argv) {
 async function main() {
   if (process.argv[2] === 'promote-check') return promoteCheck(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
-  const token = process.env.GITHUB_TOKEN;
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!token) { console.error('GITHUB_TOKEN is not set'); return 2; }
-  if (!repo) { console.error('GITHUB_REPOSITORY is not set'); return 2; }
-  const api = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
+  const gh = githubEnv();
+  if (!gh) return 2;
+  const { api, repo, headers } = gh;
   // ponytail: first 100 deployments for one SHA; paginate if a consumer ever posts more
   const listUrl = `${api}/repos/${repo}/deployments?${new URLSearchParams({
     sha: args.sha, environment: args.environment, task: 'deploy', per_page: '100',
