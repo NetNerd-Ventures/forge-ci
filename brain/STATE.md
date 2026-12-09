@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (#20, #21 merged; 1.5.0 release)
+**Last pruned:** 2026-12-09 (#23 merged; 1.5.1 release)
 
 ## Current state
 
@@ -16,14 +16,14 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - 1.5.0 = #20 (handoff deploy target: `deployment-status.yml`, promote
   `require-staging-deployment`), #21 (review rules follow the `@AGENTS.md` import).
   Released 2026-12-09 as `v1.5.0`.
+- 1.5.1 = #23 (`deploy-status.yml` tolerates a concurrent `deploy-failure` label creation).
+  Released 2026-12-09 as `v1.5.1`.
 
 ## In flight
 
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
-- Branch `fix/deploy-status-label-race` (proposed 1.5.1): `deploy-status.yml` tolerates a
-  concurrent `deploy-failure` label creation. Draft PR; release on Andy's go.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge

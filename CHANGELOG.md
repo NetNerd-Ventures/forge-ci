@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (proposed 1.5.1)
+## 1.5.1 — 2026-12-09
+
+#23.
 
 - `deploy-status.yml`: when several Vercel projects fail on the production branch at once, a job that loses the race to create the `deploy-failure` label (HTTP 422) now re-reads the label and still files its issue, instead of failing the step with no issue. Same fix `deployment-status.yml` shipped with in 1.5.0. No input or permission change.
 
