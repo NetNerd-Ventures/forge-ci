@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.5.0
+## 1.5.0 — 2026-12-09
 
-Deploy targets: repos that deploy themselves (any cloud) can use forge-ci without Vercel or Supabase. forge-ci still never deploys, migrates, or holds cloud credentials.
+#20, #21. Deploy targets: repos that deploy themselves (any cloud) can use forge-ci without Vercel or Supabase. forge-ci still never deploys, migrates, or holds cloud credentials.
 
 - No existing caller changes: `deploy-status.yml` and `migrate.yml` are untouched; promote's new inputs default off.
 - New `deployment-status.yml` (caller job id `status`): reads the GitHub Deployment the consumer's own deploy workflow posts for the pushed SHA and fails unless it ends `success`. A separate workflow because its caller must grant `deployments: read`, which GitHub checks against the caller's grant at run creation; no secrets, `timeout-minutes` max 55.

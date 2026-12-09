@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (removed the v1.4.0 waiting lines; opened the 1.5.0 deploy-targets and review-rules threads)
+**Last pruned:** 2026-12-09 (#20, #21 merged; 1.5.0 release)
 
 ## Current state
 
@@ -13,16 +13,17 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
 - 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
   review only with exactly one key). Released 2026-12-08 as `v1.4.0`.
+- 1.5.0 = #20 (handoff deploy target: `deployment-status.yml`, promote
+  `require-staging-deployment`), #21 (review rules follow the `@AGENTS.md` import).
+  Released 2026-12-09 as `v1.5.0`.
 
 ## In flight
 
-- [#20](https://github.com/NetNerd-Ventures/forge-ci/pull/20) merged 2026-12-09: 1.5.0 handoff
-  deploy target (untagged). Before the live gate: `forge-ci-app` needs *Deployments: read*;
-  `deploy-status.yml` keeps a known `deploy-failure` label-creation race (fixed only in
-  `deployment-status.yml`), Andy to decide.
-- [#21](https://github.com/NetNerd-Ventures/forge-ci/pull/21) (draft): `cross-model-review`
-  follows the `@AGENTS.md` import in `<base>:CLAUDE.md` (falls back to AGENTS.md when
-  CLAUDE.md is missing).
+- 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
+  a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
+  `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
+- `deploy-status.yml` has a known `deploy-failure` label-creation race when several jobs
+  fail at once (fixed only in `deployment-status.yml`); Andy to decide on a fix.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
