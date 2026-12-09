@@ -26,6 +26,14 @@ name: promote
 #   - The job has read-only permissions. All writes go through a token
 #     minted from the caller's GitHub App, exactly as open-pr.yml's job
 #     does, so the PR is opened by something other than github-actions.
+#   - Opt-in `require-staging-deployment` gate: every unit the promote
+#     touches needs a green staging GitHub Deployment covering its last
+#     touching commit, or the run ends red after the PR is refreshed. Existing
+#     callers grant only `contents: read`, and a called job asking for
+#     the deployments read scope fails the caller's run at startup even when
+#     the gate is off, so the job permissions stay `contents: read` and the
+#     gate reads Deployments with the already-minted App token (the App needs
+#     Deployments: read). Off by default; off changes nothing.
 #   - Commit subjects are arbitrary text. They reach the body only through
 #     files written by git and read back with cat, never through `${{ }}`
 #     interpolation or shell expansion.
@@ -38,6 +46,9 @@ on:
       production-branch:  { type: string, default: main }
       migrations-dir:     { type: string, default: supabase/migrations }
       pr-title:           { type: string, default: Promote staging to production }
+      require-staging-deployment: { type: boolean, default: false }
+      units:              { type: string, default: '[{"name":"app","paths":"."}]' }
+      staging-environment: { type: string, default: staging }
     secrets:
       app-id:          { required: true }
       app-private-key: { required: true }
@@ -81,6 +92,20 @@ jobs:
           app-id: ${{ secrets.app-id }}
           private-key: ${{ secrets.app-private-key }}
 
+      - if: inputs.require-staging-deployment
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: NetNerd-Ventures/forge-ci
+          ref: ${{ inputs.forge-ci-ref }}
+          path: .forge-ci
+          persist-credentials: false
+
+      - if: inputs.require-staging-deployment
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
       # Every value the script needs arrives through env. The script itself
       # contains no `${{ }}` expression, so nothing from the event (branch
       # names, commit messages, actor) can reach the shell as code.
@@ -92,6 +117,9 @@ jobs:
           PRODUCTION: ${{ inputs.production-branch }}
           MIGRATIONS_DIR: ${{ inputs.migrations-dir }}
           PR_TITLE: ${{ inputs.pr-title }}
+          REQUIRE_STAGING: ${{ inputs.require-staging-deployment }}
+          UNITS: ${{ inputs.units }}
+          STAGING_ENVIRONMENT: ${{ inputs.staging-environment }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$PRODUCTION" "$INTEGRATION"
@@ -155,6 +183,20 @@ jobs:
             echo "none" > "$tmp/migrations.md"
           fi
 
+          # Opt-in staging gate. The script gets the App token as GITHUB_TOKEN
+          # (see the header). Its status is held until the PR is written, so
+          # the PR shows why the run is red.
+          gate_status=0
+          if [ "$REQUIRE_STAGING" = "true" ]; then
+            set +e
+            GITHUB_TOKEN="$GH_TOKEN" node .forge-ci/scripts/wait-for-github-deployment.cjs promote-check \
+              --head "$tip" --production-ref "origin/$PRODUCTION" \
+              --environment "$STAGING_ENVIRONMENT" --units "$UNITS" > "$tmp/staging.md"
+            gate_status=$?
+            set -e
+            cat "$tmp/staging.md"
+          fi
+
           # Only $ahead, $tip and $PRODUCTION (a count, a SHA and a branch
           # name, none of them event-controlled text) expand inside the
           # heredoc; the commit and migration lists come from files.
@@ -172,6 +214,10 @@ jobs:
 
           EOF
             cat "$tmp/migrations.md"
+            if [ "$REQUIRE_STAGING" = "true" ]; then
+              printf '\n### Staging deployments\n\n'
+              cat "$tmp/staging.md"
+            fi
             cat <<EOF
 
           ### Approver's checklist
@@ -213,3 +259,5 @@ jobs:
             gh pr merge "$existing" --disable-auto
             echo "::warning::auto-merge was enabled on promote PR #$existing; disabled it. Production merges are manual."
           fi
+
+          exit "$gate_status"

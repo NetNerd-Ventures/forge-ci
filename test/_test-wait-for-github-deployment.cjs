@@ -9,10 +9,13 @@
  * .../statuses (`id, state, environment_url, log_url, target_url, created_at`).
  * The poll loop is a thin shell around the exported functions.
  */
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const mod = require(path.resolve(__dirname, '..', 'scripts', 'wait-for-github-deployment.cjs'));
-const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide } = mod;
+const { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide, promoteLine, pickCovering, makeCovers, parsePromoteArgs } = mod;
 
 let pass = 0;
 const fail = [];
@@ -142,6 +145,55 @@ eq(
   eq(d({ kind: 'failed', state: 'failure', url: 'u' }, { diffEmpty: () => true }).code, 1, 'record beats empty diff');
   const u = d({ kind: 'unknown', state: 'weird' });
   eq([u.action, u.code, /^UNKNOWN /.test(u.line)], ['exit', 2, true], 'unknown exits 2');
+}
+
+// ── promote-check ──────────────────────────────────────────────────────────
+
+{
+  const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
+  const deps = [
+    dep({ id: 1, sha: A, created_at: '2026-12-09T09:00:00Z' }),
+    dep({ id: 2, sha: B, created_at: '2026-12-09T10:00:00Z' }),
+    dep({ id: 3, sha: C, created_at: '2026-12-09T11:00:00Z' }),
+    dep({ id: 4, sha: B, payload: { unit: 'api' }, created_at: '2026-12-09T12:00:00Z' }),
+  ];
+  eq(pickCovering(deps, 'app', (s) => s !== C).id, 2, 'pickCovering: newest covering record of the unit');
+  eq(pickCovering(deps, 'api', () => true).id, 4, 'pickCovering: other units ignored');
+  eq(pickCovering(deps, 'app', () => false), null, 'pickCovering: nothing covers');
+  eq(pickCovering(deps, 'worker', () => true), null, 'pickCovering: unit without records');
+
+  eq(promoteLine('web', { touched: false }), '- `web`: not touched', 'promoteLine not touched');
+  eq(promoteLine('web', { touched: true, classification: { kind: 'ready', url: 'https://s' }, sha: A }), `- \`web\`: success https://s (${A.slice(0, 7)})`, 'promoteLine ready');
+  eq(promoteLine('api', { touched: true, classification: { kind: 'failed', state: 'failure', url: 'https://l' }, sha: A }), `- \`api\`: failure https://l (${A.slice(0, 7)})`, 'promoteLine failed');
+  eq(promoteLine('worker', { touched: true, classification: { kind: 'none' }, last: B }), `- \`worker\`: no staging deployment covers ${B.slice(0, 7)}`, 'promoteLine none');
+  ok(/in_progress/.test(promoteLine('web', { touched: true, classification: { kind: 'pending', state: 'in_progress' }, sha: A })), 'promoteLine pending names state');
+
+  eq(parsePromoteArgs(['--head', A, '--production-ref', 'origin/main', '--environment', 'staging', '--units', '[{"name":"web","paths":"apps/web"}]']),
+    { head: A, productionRef: 'origin/main', environment: 'staging', units: [{ name: 'web', paths: ['apps/web'] }] }, 'parsePromoteArgs');
+  throws(() => parsePromoteArgs(['--head', A]), /--production-ref is required/, 'parsePromoteArgs requires flags');
+
+  // Throwaway repo: unit touched in c1 (apps/web), deployment on c3; c0 is production.
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'wfgd-promote-'));
+  const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+  const commit = (file, body, msg) => {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), body);
+    g('add', '.'); g('commit', '-qm', msg);
+    return g('rev-parse', 'HEAD').stdout.trim();
+  };
+  g('init', '-q', '-b', 'main');
+  const c0 = commit('README', '0', 'zero');
+  g('branch', 'prod');
+  const c1 = commit('apps/web/a.txt', '1', 'one');
+  commit('docs/d.txt', '2', 'two');
+  const c3 = commit('docs/e.txt', '3', 'three');
+  eq(g('log', '-1', '--format=%H', `prod..${c3}`, '--', 'apps/web').stdout.trim(), c1, 'last touching commit is c1');
+  const covers = makeCovers(c1, c3, repo);
+  ok(covers(c3) === true, 'covers: deployment on head covers');
+  ok(covers(c1) === true, 'covers: deployment on the touching commit covers');
+  ok(covers(c0) === false, 'covers: older than the touching commit does not');
+  ok(covers('f'.repeat(40)) === false, 'covers: unknown SHA is not covering, no crash');
+  fs.rmSync(repo, { recursive: true, force: true });
 }
 
 // ── report ─────────────────────────────────────────────────────────────────

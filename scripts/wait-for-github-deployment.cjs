@@ -43,11 +43,15 @@
  *       understand (including inactive without an earlier success).
  *   usage, ERROR and HTTP errors     exit 2  transient 5xx/429 are retried.
  *
+ * `promote-check --head <sha> --production-ref <ref> --environment <name> --units <json>`
+ * is a one-shot subcommand used by promote.yml; see promoteCheck below.
+ *
  * The diff is `git diff --quiet <base> <sha> -- <paths>` from REPO_ROOT, same
  * as wait-for-vercel-deploy.cjs (whose makeDiffEmpty it reuses).
  */
 'use strict';
 
+const { spawnSync } = require('child_process');
 const { makeDiffEmpty, fetchJson, sleepUntil } = require('./wait-for-vercel-deploy.cjs');
 
 const POLL_MS = 20_000;
@@ -153,7 +157,103 @@ function decide({ classification: c, diffEmpty, elapsedMs, graceMs, timeoutMs, s
   }
 }
 
+// ── promote-check ──────────────────────────────────────────────────────────
+// `promote-check --head <sha> --production-ref <ref> --environment <name> --units <json>`
+// One look, no polling: for each unit the promote touches, the newest staging
+// Deployment whose SHA covers the unit's last touching commit (and is in the
+// promoted history) must be green. Prints one line per unit, then
+// `PROMOTE-GATE ok` (exit 0) or `PROMOTE-GATE FAILED <n> unit(s)` (exit 1).
+
+function parsePromoteArgs(argv) {
+  const out = { head: null, productionRef: null, environment: null, units: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => {
+      if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+      return argv[++i];
+    };
+    switch (a) {
+      case '--head': out.head = next(); break;
+      case '--production-ref': out.productionRef = next(); break;
+      case '--environment': out.environment = next(); break;
+      case '--units': {
+        let u;
+        try { u = JSON.parse(next()); } catch { throw new Error('--units is not valid JSON'); }
+        if (!Array.isArray(u) || u.length === 0) throw new Error('--units must be a non-empty JSON array');
+        out.units = u.map((x) => {
+          const paths = String(x && x.paths || '').split(',').map((p) => p.trim()).filter(Boolean);
+          if (!x || typeof x.name !== 'string' || !x.name || paths.length === 0) throw new Error('each unit needs name and paths');
+          return { name: x.name, paths };
+        });
+        break;
+      }
+      default: throw new Error(`Unknown argument: ${a}`);
+    }
+  }
+  for (const [k, flag] of [['head', '--head'], ['productionRef', '--production-ref'], ['environment', '--environment'], ['units', '--units']]) {
+    if (!out[k]) throw new Error(`${flag} is required`);
+  }
+  return out;
+}
+
+/** covers(sha): `last` is an ancestor of sha and sha is an ancestor of head. Unknown SHAs do not cover. */
+function makeCovers(last, head, cwd) {
+  const isAncestor = (a, b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd }).status === 0;
+  return (sha) => isAncestor(last, sha) && isAncestor(sha, head);
+}
+
+/** Newest staging record of `unit` whose SHA covers. */
+function pickCovering(deps, unit, covers) {
+  return deps.filter((d) => d.task === 'deploy' && recordUnit(d) === unit && covers(d.sha)).sort(byNewest)[0] || null;
+}
+
+function promoteLine(unit, { touched, classification: c, sha, last }) {
+  if (!touched) return `- \`${unit}\`: not touched`;
+  const short = (s) => String(s).slice(0, 7);
+  switch (c.kind) {
+    case 'ready': return `- \`${unit}\`: success ${c.url} (${short(sha)})`;
+    case 'failed': return `- \`${unit}\`: ${c.state} ${c.url} (${short(sha)})`;
+    case 'pending': return `- \`${unit}\`: ${c.state} (${short(sha)})`;
+    case 'none': return `- \`${unit}\`: no staging deployment covers ${short(last)}`;
+    default: return `- \`${unit}\`: unknown state ${c.state} (${short(sha)})`;
+  }
+}
+
+async function promoteCheck(argv) {
+  const args = parsePromoteArgs(argv);
+  const token = process.env.GITHUB_TOKEN;
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!token) { console.error('GITHUB_TOKEN is not set'); return 2; }
+  if (!repo) { console.error('GITHUB_REPOSITORY is not set'); return 2; }
+  const api = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  const cwd = process.env.REPO_ROOT || process.cwd();
+  const deadline = Date.now() + 120_000;
+  // ponytail: first 100 staging deployments; paginate if a consumer ever posts more between promotes
+  const deps = await fetchJson(`${api}/repos/${repo}/deployments?${new URLSearchParams({
+    environment: args.environment, task: 'deploy', per_page: '100',
+  })}`, headers, deadline);
+  if (!Array.isArray(deps)) throw new Error('deployments response is not an array');
+  const stagingOnly = deps.filter((d) => d.environment === args.environment);
+  let failed = 0;
+  for (const u of args.units) {
+    const gl = spawnSync('git', ['log', '-1', '--format=%H', `${args.productionRef}..${args.head}`, '--', ...u.paths], { cwd, encoding: 'utf8' });
+    if (gl.status !== 0) throw new Error(`git log failed: ${String(gl.stderr).trim().slice(0, 200)}`);
+    const last = gl.stdout.trim();
+    if (!last) { console.log(promoteLine(u.name, { touched: false })); continue; }
+    const dep = pickCovering(stagingOnly, u.name, makeCovers(last, args.head, cwd));
+    const statuses = dep ? await fetchJson(`${api}/repos/${repo}/deployments/${dep.id}/statuses?per_page=100`, headers, deadline) : [];
+    if (!Array.isArray(statuses)) throw new Error('statuses response is not an array');
+    const classification = classify(dep, statuses);
+    console.log(promoteLine(u.name, { touched: true, classification, sha: dep && dep.sha, last }));
+    if (classification.kind !== 'ready') failed++;
+  }
+  console.log(failed ? `PROMOTE-GATE FAILED ${failed} unit(s)` : 'PROMOTE-GATE ok');
+  return failed ? 1 : 0;
+}
+
 async function main() {
+  if (process.argv[2] === 'promote-check') return promoteCheck(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
@@ -197,7 +297,10 @@ async function main() {
   }
 }
 
-module.exports = { parseArgs, recordUnit, recordMatches, newestMatching, classify, decide };
+module.exports = {
+  parseArgs, recordUnit, recordMatches, newestMatching, classify, decide,
+  parsePromoteArgs, makeCovers, pickCovering, promoteLine,
+};
 
 // process.exitCode, not process.exit(): the last stdout line is the verdict.
 if (require.main === module) {

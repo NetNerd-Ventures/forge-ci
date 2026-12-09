@@ -88,3 +88,8 @@ perm_keys() { # file -> sorted unique keys under every permissions: block
 assert_eq "contents issues" "$(perm_keys .github/workflows/deploy-status.yml)" "deploy-status permissions unchanged"
 assert_eq "contents issues" "$(perm_keys .github/workflows/migrate.yml)" "migrate permissions unchanged"
 assert_eq "contents" "$(perm_keys .github/workflows/promote.yml)" "promote permissions unchanged"
+promote_yml=$(cat .github/workflows/promote.yml)
+for needle in "require-staging-deployment" "inputs.require-staging-deployment" "promote-check" "package-manager-cache: false"; do
+  assert_contains "$promote_yml" "$needle" "promote contains $needle"
+done
+assert_eq "0" "$(grep -c 'deployments:' <<< "$promote_yml")" "promote requests no deployments permission"
