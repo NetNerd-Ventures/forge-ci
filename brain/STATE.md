@@ -5,18 +5,22 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-08 (#15, #16, #17 merged; 1.4.0 release; repo public)
+**Last pruned:** 2026-12-09 (removed the v1.4.0 waiting lines; opened the 1.5.0 deploy-targets and review-rules threads)
 
 ## Current state
 
 - Public since 2026-12-08 (wiki off), MIT. Any GitHub organization can call the workflows;
   checkout uses the caller's `GITHUB_TOKEN`, the App only in `open-pr.yml` / `promote.yml`.
 - 1.4.0 = #15 (license), #17 (public checkout), #16 (review keys optional, same-vendor
-  review only with exactly one key). `v1` moves to `v1.4.0` once this release PR merges
-  (Andy tags; the agent guard blocks tag moves).
+  review only with exactly one key). Released 2026-12-08 as `v1.4.0`.
 
 ## In flight
 
+- Branch `feat/deploy-handoff`: 1.5.0 deploy targets (`deployment-status.yml`, promote
+  `require-staging-deployment`, `consumer-handoff` fixture). Plan
+  `docs/plans/2026-12-09-deploy-handoff.md`. Not pushed; draft PR on Andy's go.
+- Branch `fix/review-rules-agents-md` (Task 7): cross-model-review reads AGENTS.md when
+  CLAUDE.md is only an `@` import. Separate PR; not pushed.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
@@ -43,15 +47,11 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - [#15](https://github.com/NetNerd-Ventures/forge-ci/pull/15), [#17](https://github.com/NetNerd-Ventures/forge-ci/pull/17),
   [#16](https://github.com/NetNerd-Ventures/forge-ci/pull/16) — merged 2026-12-08, released as `v1.4.0`.
 
-## Open tasks
-
-- `scripts/cross-model-review.mjs` reads only `<base>:CLAUDE.md` as project rules. Repos
-  whose CLAUDE.md is now just `@AGENTS.md` (loom, council, and these context PRs) hand the
-  reviewer an empty rule set. Needs a script change (read AGENTS.md, or follow the `@`
-  import) in a separate PR.
-
 ## Waiting on someone
 
-- Andy: merge #15, make the repo public (wiki off), then merge `wip/public-checkout`,
-  tag `v1.4.0`, move `v1`.
 - Andy: xAI credits / spending limit for the review key.
+- Andy: grant the `forge-ci-app` GitHub App repository permission Deployments: read before
+  any caller sets `require-staging-deployment: true`.
+- NetNerd-Ventures/forge needs a matching change: a `deploy.target: vercel | handoff`
+  setting in `.forge/config.json`, with the generator emitting the handoff caller set and
+  the `deploy.yml` stub. Not edited from this session.
