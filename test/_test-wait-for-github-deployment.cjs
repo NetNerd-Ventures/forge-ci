@@ -72,6 +72,8 @@ eq(recordUnit(dep({ payload: 'not json' })), 'app', 'app when payload is a non-J
 
 ok(recordMatches(dep(), target), 'matching record matches');
 ok(!recordMatches(dep({ environment: 'staging' }), target), 'environment mismatch: staging record never satisfies production');
+ok(recordMatches(dep({ environment: 'Production' }), target), 'environment names are case-insensitive');
+ok(!recordMatches(dep({ environment: 'production' }), { ...target, environment: 'staging' }), 'production record never matches staging');
 ok(!recordMatches(dep({ sha: OTHER }), target), 'different sha does not match');
 ok(!recordMatches(dep({ task: 'deploy:migrations' }), target), 'different task does not match');
 ok(!recordMatches(dep({ payload: { unit: 'api' } }), target), 'different unit does not match');
@@ -208,10 +210,47 @@ eq(
   fs.rmSync(repo, { recursive: true, force: true });
 }
 
+// ── promote-check stdout is only unit lines + verdict ──────────────────────
+
+async function promoteStdoutCase() {
+  const http = require('http');
+  const { spawn } = require('child_process');
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'wfgd-stdout-'));
+  const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'README'), '0'); g('add', '.'); g('commit', '-qm', 'zero'); g('branch', 'prod');
+  fs.mkdirSync(path.join(repo, 'apps/web'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'apps/web/a'), '1'); g('add', '.'); g('commit', '-qm', 'one');
+  const head = g('rev-parse', 'HEAD').stdout.trim();
+  let first = true;
+  const server = http.createServer((req, res) => {
+    if (first) { first = false; res.writeHead(503, { 'retry-after': '1' }); res.end('x'); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url.includes('/statuses')) res.end(JSON.stringify([st({ environment_url: 'https://e' })]));
+    else res.end(JSON.stringify([dep({ sha: head, environment: 'Staging', payload: { unit: 'web' } })]));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const out = await new Promise((resolve) => {
+    const c = spawn('node', [path.resolve(__dirname, '..', 'scripts', 'wait-for-github-deployment.cjs'), 'promote-check',
+      '--head', head, '--production-ref', 'prod', '--environment', 'staging', '--units', '[{"name":"web","paths":"apps/web"}]'], {
+      env: { ...process.env, GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'o/r', GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, REPO_ROOT: repo },
+    });
+    let stdout = ''; let stderr = '';
+    c.stdout.on('data', (d) => { stdout += d; }); c.stderr.on('data', (d) => { stderr += d; });
+    c.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+  server.close();
+  fs.rmSync(repo, { recursive: true, force: true });
+  eq(out.stdout.trim().split('\n'), [`- \`web\`: success https://e (${head.slice(0, 7)})`, 'PROMOTE-GATE ok'], 'promote-check stdout: unit lines and verdict only, case-insensitive env');
+  ok(/retry 1\//.test(out.stderr), 'promote-check retry log went to stderr');
+}
+
 // ── report ─────────────────────────────────────────────────────────────────
 
-console.log(`\n${pass} passed, ${fail.length} failed`);
-if (fail.length) {
-  for (const f of fail) console.log(`  FAIL ${f}`);
-  process.exit(1);
-}
+promoteStdoutCase().then(() => {
+  console.log(`\n${pass} passed, ${fail.length} failed`);
+  if (fail.length) {
+    for (const f of fail) console.log(`  FAIL ${f}`);
+    process.exit(1);
+  }
+});

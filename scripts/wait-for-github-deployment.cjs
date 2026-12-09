@@ -32,13 +32,15 @@
  *   READY <url>                      exit 0  latest status success, or latest
  *       inactive (GitHub's state for a success superseded by a newer
  *       Deployment) with an earlier success.
- *   SKIPPED no changes in <paths>    exit 0  no record after --grace-min and
- *       the diff of --paths is empty. A record always beats the diff: a unit
- *       the push did not touch but the consumer deployed anyway, and which
- *       failed, is FAILED, not SKIPPED.
+ *   SKIPPED no changes in <paths>    exit 0  the push did not touch --paths
+ *       and no record exists after --grace-min (a record arriving later is
+ *       not waited for). A record always beats the diff: a unit the push did
+ *       not touch but the consumer deployed anyway, and which failed, is
+ *       FAILED, not SKIPPED.
  *   FAILED <state> <url>             exit 1  latest status failure or error.
- *   TIMEOUT ...                      exit 1  still pending, or no record and a
- *       non-empty diff, after --timeout-min.
+ *   TIMEOUT ...                      exit 1  still pending, or no record for a
+ *       unit the push changed, after --timeout-min. No record for a unit the
+ *       push changed is never green.
  *   UNKNOWN ...                      exit 2  a state this script does not
  *       understand (including inactive without an earlier success).
  *   usage, ERROR and HTTP errors     exit 2  transient 5xx/429 are retried.
@@ -99,7 +101,7 @@ function recordUnit(dep) {
 }
 
 function recordMatches(dep, { sha, environment, unit }) {
-  return dep.sha === sha && dep.environment === environment && dep.task === 'deploy' && recordUnit(dep) === unit;
+  return dep.sha === sha && String(dep.environment).toLowerCase() === String(environment).toLowerCase() && dep.task === 'deploy' && recordUnit(dep) === unit;
 }
 
 /** Newest first: created_at, then id. */
@@ -160,8 +162,8 @@ function decide({ classification: c, diffEmpty, elapsedMs, graceMs, timeoutMs, s
 // ── promote-check ──────────────────────────────────────────────────────────
 // `promote-check --head <sha> --production-ref <ref> --environment <name> --units <json>`
 // Polls every 20 s (--timeout-min, default 30) until every touched unit is
-// terminal, because promote runs on the same push as the staging deploy: for each unit the promote touches, the newest staging
-// Deployment whose SHA covers the unit's last touching commit (and is in the
+// terminal, because promote runs on the same push as the staging deploy.
+// For each unit the promote touches, the newest staging Deployment whose SHA covers the unit's last touching commit (and is in the
 // promoted history) must be green. Prints one line per unit, then
 // `PROMOTE-GATE ok` (exit 0) or `PROMOTE-GATE FAILED <n> unit(s)` (exit 1).
 
@@ -233,7 +235,16 @@ function promoteLine(unit, { touched, classification: c, sha, last, timedOutMin 
   }
 }
 
+// promote.yml redirects stdout into the PR body, and fetchJson (shared with the
+// Vercel script) logs retries with console.log. Send console.log to stderr here
+// so stdout carries only the unit lines and the PROMOTE-GATE line.
 async function promoteCheck(argv) {
+  const realLog = console.log;
+  console.log = console.error;
+  try { return await promoteCheckBody(argv); } finally { console.log = realLog; }
+}
+
+async function promoteCheckBody(argv) {
   const args = parsePromoteArgs(argv);
   const token = process.env.GITHUB_TOKEN;
   const repo = process.env.GITHUB_REPOSITORY;
@@ -256,7 +267,7 @@ async function promoteCheck(argv) {
       environment: args.environment, task: 'deploy', per_page: '100',
     })}`, headers, deadline + 60_000);
     if (!Array.isArray(deps)) throw new Error('deployments response is not an array');
-    const stagingOnly = deps.filter((d) => d.environment === args.environment);
+    const stagingOnly = deps.filter((d) => String(d.environment).toLowerCase() === args.environment.toLowerCase());
     const results = [];
     for (let i = 0; i < args.units.length; i++) {
       const last = lasts[i];
@@ -269,8 +280,8 @@ async function promoteCheck(argv) {
     const timedOut = Date.now() >= deadline;
     const verdict = decidePromote(results, timedOut);
     if (verdict.action === 'done') {
-      for (const r of results) console.log(promoteLine(r.name, { ...r, timedOutMin: timedOut ? args.timeoutMin : 0 }));
-      console.log(verdict.failed ? `PROMOTE-GATE FAILED ${verdict.failed} unit(s)` : 'PROMOTE-GATE ok');
+      for (const r of results) process.stdout.write(`${promoteLine(r.name, { ...r, timedOutMin: timedOut ? args.timeoutMin : 0 })}\n`);
+      process.stdout.write(`${verdict.failed ? `PROMOTE-GATE FAILED ${verdict.failed} unit(s)` : 'PROMOTE-GATE ok'}\n`);
       return verdict.failed ? 1 : 0;
     }
     console.error(`${Math.round((Date.now() - started) / 1000)}s: waiting on staging deployments, polling again in ${POLL_MS / 1000}s`);
