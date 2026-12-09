@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (proposed 1.5.1)
+
+- `deploy-status.yml`: when several Vercel projects fail on the production branch at once, a job that loses the race to create the `deploy-failure` label (HTTP 422) now re-reads the label and still files its issue, instead of failing the step with no issue. Same fix `deployment-status.yml` shipped with in 1.5.0. No input or permission change.
+
 ## 1.5.0 — 2026-12-09
 
 #20, #21. Deploy targets: repos that deploy themselves (any cloud) can use forge-ci without Vercel or Supabase. forge-ci still never deploys, migrates, or holds cloud credentials.
