@@ -7,12 +7,12 @@ hits=$(grep -rniE 'lolliforce|LF_CI_APP|agency-admin|agency-portal|jr-law|platfo
   --exclude=CHANGELOG.md --exclude=test_hygiene.sh --exclude-dir=.git --exclude-dir=node_modules . || true)
 assert_eq "" "$hits" "no source-project-specific strings remain"
 
-for wf in gates open-pr cross-model-review migrate deploy-status promote; do
+for wf in gates open-pr cross-model-review migrate deploy-status deployment-status promote; do
   assert_file ".github/workflows/$wf.yml" "workflow $wf exists"
   assert_contains "$(cat ".github/workflows/$wf.yml")" "forge-ci-ref:" "$wf declares forge-ci-ref"
 done
 # forge-ci is public: its own checkout uses the caller's GITHUB_TOKEN, never an App.
-for wf in gates cross-model-review migrate deploy-status; do
+for wf in gates cross-model-review migrate deploy-status deployment-status; do
   body="$(cat ".github/workflows/$wf.yml")"
   assert_contains "$body" "repository: NetNerd-Ventures/forge-ci" "$wf checks out NetNerd-Ventures/forge-ci"
   assert_eq "0" "$(grep -c 'forge-ci-token' <<< "$body")" "$wf mints no forge-ci App token"
@@ -64,3 +64,27 @@ for fixture in consumer-single-tier consumer-two-tier; do
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "workflow_dispatch:" "$fixture migrate declares workflow_dispatch"
   assert_contains "$(cat "test/fixtures/$fixture/.github/workflows/migrate.yml")" "inputs.bootstrap" "$fixture migrate forwards bootstrap"
 done
+
+# deployment-status: handoff contract, GITHUB_TOKEN only, no cloud identity.
+ds_yml=$(cat .github/workflows/deployment-status.yml 2>/dev/null || true)
+for needle in "deployments: read" "deploy-failure" "package-manager-cache: false" "wait-for-github-deployment.cjs"; do
+  assert_contains "$ds_yml" "$needle" "deployment-status contains $needle"
+done
+assert_eq "0" "$(grep -c 'secrets\.' <<< "$ds_yml")" "deployment-status reads no secrets"
+assert_eq "0" "$(grep -c '^    secrets:' <<< "$ds_yml")" "deployment-status declares no secrets block"
+assert_eq "0" "$(cat .github/workflows/*.yml | grep -c 'id-token')" "no workflow requests id-token"
+
+# Pre-existing workflows request no permission beyond what they did before.
+perm_keys() { # file -> sorted unique keys under every permissions: block
+  awk '
+  /^[[:space:]]*permissions:[[:space:]]*$/ { match($0, /^[[:space:]]*/); pi = RLENGTH; inp = 1; next }
+  inp {
+    if ($0 ~ /^[[:space:]]*$/) next
+    match($0, /^[[:space:]]*/)
+    if (RLENGTH <= pi) { inp = 0; next }
+    if ($0 ~ /^[[:space:]]+[a-z-]+:[[:space:]]*(read|write|none)/) { k = $1; sub(/:$/, "", k); print k }
+  }' "$1" | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+assert_eq "contents issues" "$(perm_keys .github/workflows/deploy-status.yml)" "deploy-status permissions unchanged"
+assert_eq "contents issues" "$(perm_keys .github/workflows/migrate.yml)" "migrate permissions unchanged"
+assert_eq "contents" "$(perm_keys .github/workflows/promote.yml)" "promote permissions unchanged"

@@ -1,0 +1,219 @@
+name: Deployment status
+
+# Fails loudly when the caller's own deploy workflow does not report success
+# for a push to the integration or production branch.
+#
+# forge-ci does not deploy. The consumer's deploy workflow (any cloud, any
+# tool) creates a GitHub Deployment for the pushed commit and reports its
+# result through the Deployments API: the handoff contract documented in
+# README "Deployment status". This workflow reads that record and turns its
+# terminal state into a check, so a failed deploy is red where people look
+# instead of a log nobody opened.
+#
+# Design:
+#   - The contract: a Deployment on the pushed SHA, with `environment` set to
+#     the name the caller maps in `inputs.environments`, and a
+#     DeploymentStatus that ends in `success`, `failure` or `error`.
+#   - One matrix job per deployable unit in `inputs.units`, a JSON string of
+#     `{ "name", "paths" }` (`paths` comma-separated, the repo paths whose
+#     changes mean that unit must have deployed). The matrix is
+#     `fromJSON(inputs.units)` so one release covers any caller's set of units.
+#   - SHA + environment match: the query filters by environment and every
+#     record is re-checked, so a staging Deployment of the same commit never
+#     satisfies a production check. The newest Deployment for the SHA decides.
+#   - A record beats the diff: a unit the push did not touch is SKIPPED only
+#     when no record exists; a record that failed is red regardless.
+#   - No record is never green: the script times out red after
+#     `inputs.timeout-minutes` (at most 55; the job limit is 60).
+#   - No secrets: the job uses GITHUB_TOKEN only, with `deployments: read`.
+#     forge-ci holds no cloud credentials and uses no OIDC federation.
+#   - Why not a mode of deploy-status.yml: GitHub validates a called
+#     workflow job's `permissions:` against the caller's grant when the run
+#     is created, before any `if:`. Adding `deployments: read` there would
+#     fail the startup of every existing caller that grants only
+#     `contents: read` + `issues: write`. So deploy-status.yml stays as is.
+#   - --base is github.event.before, so the diff covers exactly the pushed
+#     commits; the script falls back to <sha>^ when it is unknown (first push,
+#     force push), which is why fetch-depth is 0.
+#   - The last line the script prints is the verdict and goes into the step
+#     summary verbatim.
+#   - On the production branch, a failure files (or comments on) a GitHub
+#     issue labeled deploy-failure, deduplicated on an open issue with the
+#     same title. The issue step runs with if: failure() on an
+#     already-failing job and never masks the failure.
+#   - Not a required check: the branch is already pushed when this runs.
+#
+# Prerequisites: the caller grants `contents: read`, `deployments: read` and
+# `issues: write` on the calling job, and the consumer's deploy workflow
+# follows the contract above.
+#
+# Live gate for this workflow (cannot run offline): a push to the
+# integration branch shows every "deployment status (...)" job green, with the
+# step summary reading READY for a unit the push touched and SKIPPED for one
+# it did not.
+
+on:
+  workflow_call:
+    inputs:
+      forge-ci-ref:       { type: string, required: true }
+      integration-branch: { type: string, required: true }
+      production-branch:  { type: string, default: main }
+      environments:       { type: string, default: '{"staging":"staging","production":"production"}' }
+      units:              { type: string, default: '[{"name":"app","paths":"."}]' }
+      timeout-minutes:    { type: number, default: 30 }
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    name: deployment status (${{ matrix.unit.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      deployments: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: ${{ fromJSON(inputs.units) }}
+    steps:
+      # fetch-depth 0: the script diffs github.event.before..github.sha, and a
+      # shallow clone has neither the base nor <sha>^.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: NetNerd-Ventures/forge-ci
+          ref: ${{ inputs.forge-ci-ref }}
+          path: .forge-ci
+          persist-credentials: false
+
+      # This job installs no JS deps. setup-node v5 auto-caches from
+      # package.json `packageManager` and for pnpm runs `pnpm store path`.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # The production branch is checked first so a single-tier repo
+      # (integration == production) maps to production.
+      - name: Resolve target
+        id: target
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INTEGRATION: ${{ inputs.integration-branch }}
+          PRODUCTION: ${{ inputs.production-branch }}
+          ENVIRONMENTS: ${{ inputs.environments }}
+          TIMEOUT_MIN: ${{ inputs.timeout-minutes }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_NAME" = "$PRODUCTION" ]; then key=production
+          elif [ "$REF_NAME" = "$INTEGRATION" ]; then key=staging
+          else
+            echo "Refusing to check $REF_NAME: only $INTEGRATION and $PRODUCTION map to a deployment environment." >&2
+            exit 1
+          fi
+          if ! awk -v t="$TIMEOUT_MIN" 'BEGIN { exit !(t + 0 <= 55) }'; then
+            echo "timeout-minutes $TIMEOUT_MIN exceeds 55 (the job limit is 60)." >&2
+            exit 1
+          fi
+          environment="$(KEY="$key" node -e 'const v = JSON.parse(process.env.ENVIRONMENTS)[process.env.KEY]; if (typeof v !== "string" || !v) process.exit(1); console.log(v)')" || {
+            echo "environments has no \"$key\" entry." >&2
+            exit 1
+          }
+          echo "Environment: $environment ($key, from $REF_NAME)"
+          echo "name=$environment" >> "$GITHUB_OUTPUT"
+
+      # pipefail keeps tee from masking the script's exit code; PIPESTATUS
+      # carries it past the tee. stderr is merged so an ERROR line (exit 2) is
+      # the last line the summary shows, not a truncated log.
+      - name: Wait for deployment
+        id: wait
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          REPO_ROOT: ${{ github.workspace }}
+          UNIT_NAME: ${{ matrix.unit.name }}
+          UNIT_PATHS: ${{ matrix.unit.paths }}
+          ENVIRONMENT: ${{ steps.target.outputs.name }}
+          TIMEOUT_MIN: ${{ inputs.timeout-minutes }}
+          SHA: ${{ github.sha }}
+          BASE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/wait-$UNIT_NAME.txt"
+          # GitHub runs `run:` under `bash -e`; a failing pipeline would abort
+          # here and skip the summary, the `line=` output and the exit below,
+          # so lift -e only around the command whose status we capture.
+          set +e
+          node .forge-ci/scripts/wait-for-github-deployment.cjs --sha "$SHA" --environment "$ENVIRONMENT" --unit "$UNIT_NAME" --paths "$UNIT_PATHS" --base "$BASE" --timeout-min "$TIMEOUT_MIN" 2>&1 | tee "$out"
+          status="${PIPESTATUS[0]}"
+          set -e
+          line="$(tail -n 1 "$out")"
+          echo "- \`$UNIT_NAME\` at \`${SHA:0:7}\`: $line" >> "$GITHUB_STEP_SUMMARY"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      # Same mechanics as deploy-status.yml's failure step. Dedupes on an open
+      # deploy-failure issue with the same title (unit + short SHA), so
+      # re-runs of one commit append instead of piling up.
+      - name: Open or update failure issue
+        if: failure() && github.ref_name == inputs.production-branch
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          UNIT_NAME: ${{ matrix.unit.name }}
+          VERDICT: ${{ steps.wait.outputs.line }}
+          OUTCOME_TARGET: ${{ steps.target.outcome }}
+          OUTCOME_WAIT: ${{ steps.wait.outcome }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const label = 'deploy-failure';
+            const shortSha = context.sha.slice(0, 7);
+            const unit = process.env.UNIT_NAME;
+            const title = `deploy failed on ${context.ref.replace('refs/heads/', '')}: ${unit} (${shortSha})`;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const outcomes = {
+              'Resolve target': process.env.OUTCOME_TARGET,
+              'Wait for deployment': process.env.OUTCOME_WAIT,
+            };
+            const failed = Object.entries(outcomes).find(([, o]) => o === 'failure');
+            const failedStep = failed ? failed[0] : 'a step before the wait started (checkout or setup)';
+            const verdict = process.env.VERDICT || '(the script printed no verdict line)';
+            const body = [
+              `The deploy workflow did **not** report success for \`${unit}\`. Production may be running the previous commit until this is resolved.`,
+              ``,
+              `- Run: ${runUrl}`,
+              `- Unit: \`${unit}\``,
+              `- Commit: \`${context.sha}\``,
+              `- Failed step: ${failedStep}`,
+              `- Verdict: \`${verdict}\``,
+              `- Time: ${new Date().toISOString()}`,
+            ].join('\n');
+
+            // Idempotent label creation: only a missing label is tolerated.
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: label });
+            } catch (err) {
+              if (err.status !== 404) throw err;
+              await github.rest.issues.createLabel({
+                owner, repo, name: label, color: 'b60205',
+                description: 'deployment-status.yml saw a deployment not report success',
+              });
+            }
+
+            const open = await github.rest.issues.listForRepo({
+              owner, repo, state: 'open', labels: label, per_page: 100,
+            });
+            const existing = open.data.find((i) => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+              core.info(`Commented on existing issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({ owner, repo, title, body, labels: [label] });
+              core.info(`Opened issue #${created.data.number}`);
+            }
