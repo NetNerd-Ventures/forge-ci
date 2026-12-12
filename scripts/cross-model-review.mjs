@@ -47,6 +47,59 @@ export const VENDORS = ['anthropic', 'openai', 'xai'];
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 const BLOCKING = new Set(['critical', 'high']);
 // GitHub rejects issue comment bodies over 65536 characters.
+/**
+ * Minified files (built HTML, bundled JS, SVG) keep a whole file on one line, so
+ * a one-word edit shows as a 100+ KB line removed and added, and pushes a
+ * small PR over the cap. Crop only text that did not change: long context
+ * lines, and the shared start and end of a removed/added pair. Changed text
+ * is never hidden; a line rewritten end to end stays whole and still counts
+ * against the cap.
+ */
+const LONG_LINE = 2000;
+const KEEP = 200;
+
+const cropMark = (n) => `[${n} unchanged chars cropped]`;
+
+function cropPair(minus, plus) {
+  const a = minus.slice(1), b = plus.slice(1);
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre += 1;
+  let suf = 0;
+  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf += 1;
+  const from = Math.max(0, pre - KEEP), tail = Math.max(0, suf - KEEP);
+  const crop = (s) => `${from ? cropMark(from) : ''}${s.slice(from, s.length - tail)}${tail ? cropMark(tail) : ''}`;
+  return [`-${crop(a)}`, `+${crop(b)}`];
+}
+
+export function cropLongLines(diff) {
+  const lines = diff.split('\n');
+  let inHunk = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.startsWith('diff --git ')) inHunk = false;
+    else if (line.startsWith('@@')) inHunk = true;
+    if (!inHunk) continue;
+    if (line[0] === ' ' && line.length > LONG_LINE) {
+      lines[i] = ` ${line.slice(1, KEEP + 1)}${cropMark(line.length - 1 - KEEP)}`;
+    } else if (line[0] === '-') {
+      // A run of removed lines, then the added lines after it; git's
+      // "\ No newline at end of file" can sit between them. Pair the k-th
+      // removed line with the k-th added line.
+      const minus = [], plus = [];
+      let j = i;
+      for (; j < lines.length && (lines[j][0] === '-' || lines[j][0] === '\\'); j += 1) if (lines[j][0] === '-') minus.push(j);
+      for (; j < lines.length && (lines[j][0] === '+' || lines[j][0] === '\\'); j += 1) if (lines[j][0] === '+') plus.push(j);
+      for (let k = 0; k < Math.min(minus.length, plus.length); k += 1) {
+        const [m, p] = [minus[k], plus[k]];
+        if (lines[m].length > LONG_LINE && lines[p].length > LONG_LINE) [lines[m], lines[p]] = cropPair(lines[m], lines[p]);
+      }
+      i = j - 1;
+    }
+  }
+  return lines.join('\n');
+}
+
+
 export const COMMENT_LIMIT = 60000;
 
 export const REVIEW_SCHEMA = {
@@ -596,7 +649,7 @@ async function main() {
   const { authors, ai } = detectAuthorVendors(log, config);
   const available = availableVendors(env);
   const reviewer = chooseReviewer(ai, config, available);
-  const diff = git(['diff', `${args.base}...HEAD`]);
+  const diff = cropLongLines(git(['diff', `${args.base}...HEAD`]));
   const size = checkDiffSize(diff, config);
   // The rules come from the base branch, not the PR head: a PR cannot
   // rewrite the standard it is graded against.

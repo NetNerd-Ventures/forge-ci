@@ -58,6 +58,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     noReviewerOutcome,
     review,
     checkDiffSize,
+    cropLongLines,
     DIFF_TOO_LARGE,
     evaluateVerdict,
     findStickyComment,
@@ -178,6 +179,55 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
   eq(checkDiffSize('é'.repeat(config.diffCapBytes), config).ok, false,
     'the cap is measured in bytes, not characters');
   eq(checkDiffSize('', config), { ok: true, bytes: 0 }, 'an empty diff is under the cap');
+
+  // Long lines (minified files): unchanged text is cropped, changed text never is.
+  {
+    const head = 'diff --git a/s.html b/s.html\n--- a/s.html\n+++ b/s.html\n@@ -1,2 +1,2 @@\n';
+    const pad = (n, c) => c.repeat(n);
+    const before = `${pad(50000, 'a')}<form name="contact-us">${pad(50000, 'b')}`;
+    const after = `${pad(50000, 'a')}<form name="contact_us">${pad(50000, 'b')}`;
+    const out = cropLongLines(`${head} ${pad(9000, 'c')}\n-${before}\n+${after}\n`);
+    eq(!!(Buffer.byteLength(out) < 2000), true, `a one-word edit on a 100 KB line shrinks to a few hundred bytes (got ${Buffer.byteLength(out)})`);
+    eq(!!(out.includes('contact-us') && out.includes('contact_us')), true, 'both sides of the change survive the crop');
+    eq(!!(/-\[\d+ unchanged chars cropped\]/.test(out.split('\n')[5])), true, 'the removed line marks what it cropped');
+    eq(!!(out.startsWith(head)), true, 'file and hunk headers pass through untouched');
+    eq(!!(out.split('\n')[4].length < 300), true, 'a long context line is cropped');
+
+    const added = `+${pad(5000, 'z')}\n`;
+    eq(cropLongLines(`${head}${added}`), `${head}${added}`, 'a wholly new long line is kept in full: changed text is never hidden');
+    const removedOnly = `-${pad(5000, 'z')}\n`;
+    eq(cropLongLines(`${head}${removedOnly}`), `${head}${removedOnly}`, 'a long removed line with no partner is kept in full');
+    const mixed = cropLongLines(`${head}-x\n-${before}\n+y\n+${after}\n`);
+    eq(!!(Buffer.byteLength(mixed) < 2000), true, 'a short line ahead of the long one in a run does not shift the pairing');
+    const short = `${head}-a\n+b\n c\n`;
+    eq(cropLongLines(short), short, 'ordinary diffs are unchanged');
+    const rewritten = `${head}-${pad(5000, 'p')}\n+${pad(5000, 'q')}\n`;
+    eq(cropLongLines(rewritten), rewritten, 'a long line rewritten end to end is kept in full, so the cap still sees it');
+  }
+
+  // A real git diff of a one-line page with no trailing newline: git puts
+  // "\ No newline at end of file" between the removed and added line.
+  for (const [label, tail] of [['no trailing newline', ''], ['trailing newline', '\n']]) {
+    const { execFileSync } = require('child_process');
+    const fs = require('fs');
+    const os = require('os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-crop-'));
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const page = (name) => `${'a'.repeat(50000)}<form name="${name}">${'b'.repeat(50000)}${tail}`;
+    g('init', '-q', '-b', 'base');
+    fs.writeFileSync(path.join(dir, 'index.html'), page('contact-us'));
+    g('add', '.');
+    g('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'base');
+    fs.writeFileSync(path.join(dir, 'index.html'), page('contact_us'));
+    const raw = g('diff');
+    const out = cropLongLines(raw);
+    eq(!!(Buffer.byteLength(out) < 2000), true, `real git diff, ${label}: cropped to a few hundred bytes (got ${Buffer.byteLength(out)})`);
+    eq(!!(out.includes('contact-us') && out.includes('contact_us')), true, `real git diff, ${label}: both sides of the change survive`);
+    eq(out.split('\n').filter((l) => l.startsWith('\\')).length, raw.split('\n').filter((l) => l.startsWith('\\')).length,
+      `real git diff, ${label}: no-newline markers are kept`);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
 
   // ── verdict ─────────────────────────────────────────────────────────────
 
