@@ -6,6 +6,12 @@
     "  anthropic: https://docs.claude.com (claude-api skill model table), no date suffix.",
     "  openai: https://developers.openai.com/api/docs/models (GPT-6.1 Sol; Andy chose it over Astra 2026-10-27).",
     "  xai: https://docs.x.ai/docs/models (Grok 4.6, recommended for code).",
+    "models is the strong tier. lightModels (optional, per vendor) is the cheaper",
+    "  model for ordinary changes, looked up the same way (lightLookedUp).",
+    "  openai: https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+    "  (GPT-6.1 Terra, $1/$5 per M tokens against Sol's $2/$10; Andy, 2026-12-12).",
+    "  A vendor with no light model uses its models entry at both tiers.",
+    "routing: which tier reviews a change; rule in scripts/cross-model-review.mjs chooseTier.",
     "authors: email domains that identify a vendor in the commit author email or a",
     "  Co-Authored-By trailer, matched case-insensitively on the domain or a",
     "  subdomain. ASSUMPTION: Codex trailers use an openai.com address. There is",
@@ -32,6 +38,18 @@
     "anthropic": "2026-09-17",
     "openai": "2026-10-27",
     "xai": "2026-09-17"
+  },
+  "lightModels": {
+    "openai": "gpt-6.1-terra"
+  },
+  "lightLookedUp": {
+    "openai": "2026-12-12"
+  },
+  "routing": {
+    "lightPaths": ["\\.md$", "^docs/", "(^|/)tests?/", "\\.(test|spec)\\.[a-z]+$"],
+    "riskyPaths": ["auth", "permission", "secret", "credential", "security", "migration", "\\.sql$", "^\\.github/workflows/", "deploy", "(^|/)infra/", "webhook"],
+    "riskyLines": ["authori[sz]", "permission", "secret", "credential", "password", "private.?key", "access.?token", "csrf", "signature", "encrypt", "\\.github/workflows"],
+    "strongAboveBytes": 61440
   },
   "authors": {
     "anthropic": ["anthropic.com"],

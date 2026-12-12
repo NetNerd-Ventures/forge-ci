@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-12 (review long-line crop in flight)
+**Last pruned:** 2026-12-12 (#26 merged; 1.6.0 release)
 
 ## Current state
 
@@ -18,6 +18,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   Released 2026-12-09 as `v1.5.0`.
 - 1.5.1 = #23 (`deploy-status.yml` tolerates a concurrent `deploy-failure` label creation).
   Released 2026-12-09 as `v1.5.1`.
+- 1.6.0 = #26 (review model tiers: OpenAI `gpt-6.1-terra` for ordinary changes,
+  `gpt-6.1-sol` for risky or large ones). Released 2026-12-12 as `v1.6.0`.
 
 ## In flight
 
@@ -28,6 +30,12 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
+- 1.6.0 live check (human): on the first consumer PR after `v1` moves, the sticky comment
+  names `gpt-6.1-terra` for an ordinary change and `gpt-6.1-sol` for one touching auth or
+  workflows. #14 and #25 need a rebase onto #26.
+- `test_open_pr.sh` / `test_apply_rulesets.sh`: when `mktemp` fails they run their fixture
+  git commands in the caller's checkout (stray commits and branches, seen 2026-12-12 in a
+  sandbox). Needs a guard.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge

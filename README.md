@@ -217,6 +217,17 @@ With no key the check fails: a missing review is not a clean one. If an
 independent vendor has a key but its API fails, the check fails rather than
 falling back to the author.
 
+The model depends on the change. A vendor with a light model in
+`scripts/cross-model-review.config.json` (`lightModels`; today OpenAI's
+`gpt-6.1-terra`) uses it for docs/tests-only changes and ordinary code, and its
+strong model (`models`; OpenAI's `gpt-6.1-sol`) when a changed path or a changed
+line looks risky (auth, permissions, secrets, migrations, SQL, workflows,
+deploy, infra, webhooks) or the diff is over 60 KB. The patterns and threshold
+are the config's `routing` block; pass your own config through `config-path` to
+tune them, or leave `lightModels` out to use one model per vendor. This is a
+cost choice, not a gate: both tiers review and block. The comment names the
+model, the tier and why.
+
 | Input | Type | Default | Required |
 | --- | --- | --- | --- |
 | `forge-ci-ref` | string | — | yes |

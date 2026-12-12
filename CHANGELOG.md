@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 — 2026-12-12
+
+#26.
+
+- `cross-model-review`: the review model follows the change. New optional `lightModels` (with `lightLookedUp`) and `routing` config: docs/tests-only changes and ordinary code go to a vendor's light model, changes with risky paths or changed lines (auth, permissions, secrets, migrations, SQL, workflows, deploy, infra, webhooks) or a diff over 60 KB to its strong `models` entry. OpenAI's light model is `gpt-6.1-terra` ($1/$5 per M tokens; Sol stays the strong one at $2/$10); xAI and Anthropic keep one model. A fallback vendor keeps the tier. The sticky comment, step summary and `--dry-run` name the tier and why. A config without `lightModels` behaves as before.
+
 ## 1.5.1 — 2026-12-09
 
 #23.
