@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-12
 
-Proposed in CMD-016 (#14); not tagged. The version and date go in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
+#14 (CMD-016). Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
 
 - `cross-model-review.yml`: new input `fail-closed` (boolean, default `false`). When true, a draft PR run is named `cross-model review (draft, not reviewed)`, so the required `review / cross-model review` is never reported by a draft. A `merge_group` run fails instead of passing. The script gets `--fail-closed`.
 - `scripts/cross-model-review.mjs --fail-closed`: a change with no AI vendor from config `authors` in its commits (`author vendor unknown`) fails without a model call. `review-override` still passes it.
@@ -12,7 +12,7 @@ Proposed in CMD-016 (#14); not tagged. The version and date go in when Andy rele
 - Always on (S-F14-4), accepted by Router as an always-on change: `config-path` is read from the base branch (`git show origin/<base>:<path>`), not the PR head; a path missing on base falls back silently to the forge-ci default config (no failure, no warning). No caller sets `config-path` today, so nothing changes for them.
 - `fail-closed` only (S-F14-3, round 3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. With the flag off, the PR-head checkout and the fetch are exactly v1.4.0 (complementary checkout steps; plain `git fetch`). Not exercised by a live run before release.
 - New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
-- Release (only with Andy's go): merge, create the immutable `v1.7.0` tag on the merge commit (a new input, so a minor bump), then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.6.1`, which stays at `ee9f3cf`.
+- Rollback: move `v1` back to `v1.6.1`, which stays at `ee9f3cf`.
 - Merged with 1.4.0: the always-on "reviewer is not a detected author" assertion skips the one flagged same-vendor case from 1.4.0 (exactly one review key, held by an author).
 - Merged with 1.6.0: `review()` takes the model tier after the authorship arguments; the not-an-author assertion runs at both tiers. "Flag off = v1.4.0" above now means flag off = v1.6.1.
 - Merged with 1.6.1: no code conflict; long-line cropping (#25) applies with the flag on or off.

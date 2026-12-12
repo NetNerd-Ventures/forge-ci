@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-12 (#25 merged; 1.6.1 release)
+**Last pruned:** 2026-12-12 (#14 merged; 1.7.0 release)
 
 ## Current state
 
@@ -22,6 +22,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   `gpt-6.1-sol` for risky or large ones). Released 2026-12-12 as `v1.6.0`.
 - 1.6.1 = #25 (review crops unchanged text on long lines before the size cap).
   Released 2026-12-12 as `v1.6.1`.
+- 1.7.0 = #14 (opt-in `fail-closed` review, `override-allowlist`; always on: `config-path`
+  from base, sticky comment only from `github-actions[bot]`). Released 2026-12-12 as `v1.7.0`.
 
 ## In flight
 
@@ -34,24 +36,8 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - `test_open_pr.sh` / `test_apply_rulesets.sh`: when `mktemp` fails they run their fixture
   git commands in the caller's checkout (stray commits and branches, seen 2026-12-12 in a
   sandbox). Needs a guard.
-- `task/CMD-016-fail-closed-review`: opt-in `fail-closed` input for cross-model review
-  (unknown author fails, draft renamed, merge queue fails; sticky comment must be by
-  `github-actions[bot]`). Round 2 (Security S-F14-1..4): unsupported events fail, a push
-  removes `review-override`, new `override-allowlist` input, `config-path` read from base,
-  PR checkout `persist-credentials: false`. Round 3 (Router option b): that checkout and the
-  scoped base fetch apply only under `fail-closed`; flag off = v1.3.3 checkout and plain
-  fetch. Under `fail-closed` an empty `override-allowlist` honours no override; flag off
-  ignores the allowlist (v1.3.3). Sticky-author check stays always on. Round 4 (fail-closed
-  only): a full 10th events page = labeler unknown, no override; an honoured override records
-  its head SHA in the sticky comment and counts only at that head. S-F14-4 (`config-path` from
-  base, silent fallback to the default when missing) is an accepted always-on change. Draft PR #14; CHANGELOG Unreleased (to tag `v1.7.0`), not
-  released. Open: live canary for the draft name and the credential-less fetch (S-F14-6);
-  Andy decides the agent-acts-as-andybass gap for the allowlist. Next: Andy's
-  words naming forge-ci to merge, tag `v1.7.0` and move `v1`. Overlaps draft #7 (script + test).
-  Merged `main` (1.4.0) 2026-12-08: the not-an-author assertion skips the one-key
-  same-vendor review; "flag off = v1.3.3" now means flag off = v1.4.0.
-  Merged `main` (1.6.0) 2026-12-12: `review()` takes the tier after the authorship args.
-  Merged `main` (1.6.1) 2026-12-12: no code conflict.
+- 1.7.0 open items (fail-closed, #14): live canary for the draft name and the credential-less
+  fetch (S-F14-6); Andy decides the agent-acts-as-andybass gap for `override-allowlist`.
 
 ## Closed (checked via `gh pr view`)
 
@@ -76,7 +62,6 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## Waiting on someone
 
-- Andy: release words for #14 (merge, tag `v1.7.0`, move `v1`). Nothing is tagged yet.
 - Andy: confirm the OpenAI project behind `FORGE_REVIEW_OPENAI_API_KEY` has `gpt-6.1-sol` and `gpt-6.1-terra` access.
 - Andy: xAI credits / spending limit for the review key.
 - Andy: grant the `forge-ci-app` GitHub App repository permission Deployments: read before
