@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (#23 merged; 1.5.1 release)
+**Last pruned:** 2026-12-12 (review model tiers added)
 
 ## Current state
 
@@ -24,6 +24,10 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
+- Review model tiers (`feat/review-model-tiers`, draft PR; plan
+  `docs/plans/2026-12-12-review-model-tiers.md`): OpenAI reviews ordinary changes with
+  `gpt-6.1-terra` and risky or large ones with `gpt-6.1-sol` (Andy, 2026-12-12: Astra too
+  expensive). Unreleased; `v1.6.0` and the `v1` move wait on Andy. Rebases #14 and #25.
 - [#14](https://github.com/NetNerd-Ventures/forge-ci/pull/14): opt-in fail-closed
   cross-model review (CMD-016, v1.3.4 proposed). Draft. Conflicts with #16 in
   `scripts/cross-model-review.mjs` (reviewer selection by configured keys); needs a merge
