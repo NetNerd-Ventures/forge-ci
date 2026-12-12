@@ -65,6 +65,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     OVERRIDE_LABEL,
     REVIEW_SCHEMA,
     buildPrompt,
+    projectRules,
     extractText,
     renderComment,
     loadConfig,
@@ -73,6 +74,9 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     COMMENT_LIMIT,
     parseArgs,
     renderSummary,
+    chooseTier,
+    modelFor,
+    parseNameStatus,
     STICKY_AUTHOR,
     UNKNOWN_AUTHOR,
     authorshipVerdict,
@@ -100,6 +104,87 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(typeof config.lookedUp[v], 'string', `${v} records the date its model id was looked up`);
     eq(Array.isArray(config.fallback[v]), true, `${v} has a fallback order`);
     eq(config.fallback[v].includes(v), false, `${v} never falls back to itself`);
+  }
+
+  // ── model tier: light for ordinary changes, strong for risky or large ───
+
+  eq(config.lightModels, { openai: 'gpt-6.1-terra' }, 'only OpenAI has a light model');
+  eq(config.models.openai, 'gpt-6.1-sol', 'the strong OpenAI model stays Sol');
+  eq(typeof config.lightLookedUp.openai, 'string', 'the light model records when its id was looked up');
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-tier-'));
+    const bad = (patch, re, label) => {
+      const p = path.join(tmp, 'c.json');
+      fs.writeFileSync(p, JSON.stringify({ ...loadConfig(), ...patch }));
+      throws(() => loadConfig(p), re, label);
+    };
+    bad({ lightModels: { mistral: 'x' } }, /lightModels names unknown vendor mistral/, 'a light model for an unknown vendor is rejected');
+    bad({ lightModels: { openai: '' } }, /lightModels\.openai/, 'an empty light model id is rejected');
+    bad({ lightLookedUp: {} }, /lightLookedUp\.openai missing/, 'a light model without its looked-up date is rejected');
+    bad({ routing: undefined }, /routing/, 'light models without a routing block are rejected');
+    bad({ routing: { ...loadConfig().routing, riskyLines: ['('] } }, /routing\.riskyLines/, 'an invalid pattern is rejected at load, not at review time');
+    bad({ routing: { ...loadConfig().routing, strongAboveBytes: 0 } }, /routing\.strongAboveBytes/, 'the size threshold must be a positive integer');
+    const legacy = path.join(tmp, 'legacy.json');
+    const { lightModels, lightLookedUp, routing, ...old } = loadConfig();
+    fs.writeFileSync(legacy, JSON.stringify(old));
+    eq(loadConfig(legacy).models.openai, 'gpt-6.1-sol', 'a config without lightModels or routing still loads');
+  }
+  {
+    // A diff section plus the paths `git diff -z --name-status` reports for it.
+    const file = (p, ...lines) => ({ diff: `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n${lines.join('\n')}\n`, paths: [p] });
+    const join = (...parts) => parts.reduce((a, b) => ({ diff: a.diff + b.diff, paths: [...a.paths, ...b.paths] }), { diff: '', paths: [] });
+    const tier = (...parts) => {
+      const { diff, paths } = join(...parts);
+      return chooseTier(diff, config, paths);
+    };
+    eq(tier(file('README.md', '+permission notes', '-old')), { tier: 'light', reason: 'docs/tests only' },
+      'docs-only change is light even when it mentions a risky word');
+    eq(tier(file('src/a.test.ts', '+expect(secret)'), file('docs/x.md', '+y')).tier, 'light', 'tests plus docs is light');
+    eq(tier(file('.github/workflows/ci.yml', '+  run: x')), { tier: 'strong', reason: 'risky path: `.github/workflows/ci.yml`' },
+      'a workflow change is strong and names the path in a code span');
+    eq(tier(file('auth`](https://evil.example)@org/team.ts', '+x')).reason, 'risky path: `auth](https://evil.example)@org/team.ts`',
+      'a PR-controlled path cannot break out of its code span into a link or a mention');
+    eq(tier(file('src/auth/session.ts', '+x')).tier, 'strong', 'an auth path is strong');
+    eq(tier(file('supabase/migrations/001.sql', '+create table t ();')).tier, 'strong', 'a SQL migration is strong');
+    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in `a/src/api/plan.ts b/src/api/plan.ts`' },
+      'a risky changed line in an ordinary file is strong, and the reason names the file, not the line');
+    eq(tier(file('src/api/plan.ts', ' const permission = 1', '+const width = 2')),
+      { tier: 'light', reason: 'no risky paths or lines' }, 'a risky word only in an unchanged context line does not count');
+    eq(tier(file('src/ui/board.tsx', '+gap: 1rem;')), { tier: 'light', reason: 'no risky paths or lines' }, 'ordinary code is light');
+    const big = file('src/ui/board.tsx', `+${'x'.repeat(config.routing.strongAboveBytes)}`);
+    eq(tier(big), { tier: 'strong', reason: `diff over ${config.routing.strongAboveBytes} bytes` }, 'a large ordinary diff is strong');
+    eq(tier(), { tier: 'light', reason: 'no risky paths or lines' }, 'an empty diff is light');
+    eq(tier(file('src/a.ts', '+++secretCount;')).tier, 'strong', 'an added line starting with ++ is a changed line, not a file header');
+    const { lightModels, ...noLight } = config;
+    eq(chooseTier(file('src/auth.ts', '+x').diff, noLight, ['src/auth.ts']), { tier: 'strong', reason: '' },
+      'without lightModels every review uses models[vendor] and says nothing about tiers');
+
+    // Git quotes a header path with non-ASCII, quotes or backslashes; the path list never is.
+    const quoted = (name, path, ...lines) => ({
+      diff: `diff --git "a/${name}" "b/${name}"\n--- "a/${name}"\n+++ "b/${name}"\n@@ -1 +1 @@\n${lines.join('\n')}\n`, paths: [path],
+    });
+    eq(tier(quoted('src/auth/s\\303\\251.ts', 'src/auth/sé.ts', '+x')), { tier: 'strong', reason: 'risky path: `src/auth/sé.ts`' },
+      'a quoted header does not hide a risky path: paths come from name-status');
+    eq(tier(quoted('src/\\303\\274.ts', 'src/ü.ts', '+const password = x')), { tier: 'strong', reason: 'risky change in `"a/src/\\303\\274.ts" "b/src/\\303\\274.ts"`' },
+      "a quoted header's changed lines are attributed to that file");
+    eq(tier(file('src/ok.ts', '+y'), quoted('src/password\\303\\274.ts', 'src/passwordü.ts', '+z')).tier, 'light',
+      "a quoted header's own --- and +++ lines are not mistaken for changed lines");
+    // A pure rename has no hunk; the old path is in the list and must count.
+    const rename = (from, to, ...lines) => ({
+      diff: `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n${lines.length ? `@@ -1 +1 @@\n${lines.join('\n')}\n` : ''}`,
+      paths: [from, to],
+    });
+    eq(tier(rename('src/auth/session.ts', 'src/session.ts')), { tier: 'strong', reason: 'risky path: `src/auth/session.ts`' },
+      'renaming a file out of a risky path is strong');
+    eq(tier(rename('src/notes.ts', 'docs/notes.md', '+const password = x')).tier, 'strong',
+      'renaming code into docs/ is not docs-only, so a risky line still counts');
+    eq(parseNameStatus('M\0.github/workflows/my ci.yml\0R100\0src/auth/s.ts\0src/s.ts\0C75\0a.ts\0b.ts\0D\0gone.ts\0'),
+      ['.github/workflows/my ci.yml', 'src/auth/s.ts', 'src/s.ts', 'a.ts', 'b.ts', 'gone.ts'],
+      'name-status -z: both names for renames and copies, spaces kept, nothing quoted');
+    eq(parseNameStatus(''), [], 'name-status -z: no changes, no paths');
+    eq(modelFor('openai', 'light', config), 'gpt-6.1-terra', 'light tier, vendor with a light model');
+    eq(modelFor('xai', 'light', config), config.models.xai, 'light tier, vendor without one: its only model');
+    eq(modelFor('openai', 'strong', config), 'gpt-6.1-sol', 'strong tier: the strong model');
   }
 
   // ── vendor detection from trailers ──────────────────────────────────────
@@ -317,6 +402,23 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq((p.system + p.user).includes(String.fromCharCode(0x2014)), false, 'no em dashes in the prompt');
   }
 
+  {
+    const fake = (files) => (f) => (f in files ? files[f] : null);
+    eq(projectRules(fake({ 'CLAUDE.md': '# rules\nbe nice\n', 'AGENTS.md': 'A' })), { file: 'CLAUDE.md', text: '# rules\nbe nice\n' }, 'projectRules: real CLAUDE.md wins');
+    eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\n', 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: import-only CLAUDE.md falls back to AGENTS.md');
+    eq(projectRules(fake({ 'CLAUDE.md': '\n  @AGENTS.md  \n\n', 'AGENTS.md': 'A' })).file, 'AGENTS.md', 'projectRules: blank lines and whitespace around the import are ignored');
+    eq(projectRules(fake({ 'AGENTS.md': 'A' })), { file: 'AGENTS.md', text: 'A' }, 'projectRules: missing CLAUDE.md falls back to AGENTS.md');
+    eq(projectRules(fake({})), { file: '(none)', text: '' }, 'projectRules: both missing gives (none) and empty text');
+    eq(buildPrompt({ rules: '', file: '(none)', title: 'T', body: 'B', diff: 'D' }).system.includes('PROJECT RULES (none found'), true, 'buildPrompt: label for no rules is accurate');
+    eq(projectRules(fake({ 'CLAUDE.md': 'top\n@AGENTS.md\nextra\n', 'AGENTS.md': 'A' })), { file: 'CLAUDE.md + AGENTS.md', text: 'top\nA\nextra\n' }, 'projectRules: import plus extras inlines AGENTS.md in place');
+    const thisRepo = '@AGENTS.md\n\nClaude-only extras: none. Project notes, standing rules and commands live in AGENTS.md; do not re-copy them here.\n';
+    const r1 = projectRules(fake({ 'CLAUDE.md': thisRepo, 'AGENTS.md': '# forge-ci rules\n' }));
+    eq(r1.file === 'CLAUDE.md + AGENTS.md' && r1.text.startsWith('# forge-ci rules\n') && r1.text.includes('Claude-only extras'), true, 'projectRules: pointer CLAUDE.md with an extras line still carries AGENTS.md');
+    eq(projectRules(fake({ 'CLAUDE.md': '@AGENTS.md\nextra\n' })), { file: 'CLAUDE.md', text: '@AGENTS.md\nextra\n' }, 'projectRules: import with AGENTS.md missing keeps CLAUDE.md as is');
+    const p = buildPrompt({ rules: 'R', file: 'AGENTS.md', title: 'T', body: 'B', diff: 'D' });
+    eq(p.system.includes('PROJECT RULES (from AGENTS.md)'), true, 'buildPrompt: label names the chosen file');
+  }
+
   // ── vendor response extraction ──────────────────────────────────────────
 
   const good = JSON.stringify({ findings: [], would_do_differently: 'x' });
@@ -362,6 +464,132 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
       cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
     });
     eq(r.status === 0 && r.stdout.includes('base:            HEAD'), true, 'REPO_ROOT: dry-run runs git in the consumer');
+  }
+
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-agents-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '@AGENTS.md\n');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), '# real rules\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md'), true, 'dry-run: import-only CLAUDE.md reports rules from AGENTS.md');
+  }
+
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-none-'));
+    spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: consumer });
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'x\n');
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: consumer });
+    spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'], { cwd: consumer });
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(r.status === 0 && r.stdout.includes('rules from:      (none)'), true, 'dry-run: neither file at base gives (none), no throw');
+    const bad = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'no-such-ref'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    eq(bad.status !== 0, true, 'dry-run: a bad base ref still fails');
+  }
+
+  {
+    // Rules come from the base commit, never from the PR head or the working tree.
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-prov-'));
+    const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'B'.repeat(5000));
+    g('add', '.'); g('commit', '-qm', 'base');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'head\n');
+    fs.writeFileSync(path.join(consumer, 'CLAUDE.md'), '# head-only rules\n');
+    g('add', '.'); g('commit', '-qm', 'pr');
+    fs.writeFileSync(path.join(consumer, 'AGENTS.md'), 'dirty\n');
+    const r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer }, encoding: 'utf8',
+    });
+    const sys = Number((r.stdout.match(/system (\d+) chars/) || [])[1]);
+    eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md') && sys > 5000, true, 'dry-run: rules are read from the base commit, not the PR head or the working tree');
+  }
+
+  // ── model tier: the call, the comment, the summary, the dry run ─────────
+
+  {
+    const saved = { fetch: globalThis.fetch, openai: process.env.OPENAI_API_KEY, xai: process.env.XAI_API_KEY };
+    const reviewJson = JSON.stringify({ findings: [], would_do_differently: '' });
+    let sent = [];
+    let openaiUp = false;
+    globalThis.fetch = async (url, init) => {
+      sent.push(JSON.parse(init.body).model);
+      if (url.includes('openai')) {
+        if (!openaiUp) return { ok: false, status: 503, text: async () => 'down' };
+        return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: reviewJson }] }] }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: reviewJson } }] }) };
+    };
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.XAI_API_KEY = 'test-key';
+    try {
+      const light = await review(['openai', 'xai'], config, { system: 's', user: 'u' }, ['openai', 'xai'], [], false, 'light');
+      eq(sent, ['gpt-6.1-terra', config.models.xai], 'light review: OpenAI is asked with Terra; its fallback keeps the tier with its only model');
+      eq([light.vendor, light.model], ['xai', config.models.xai], 'the model that answered is the one reported');
+      sent = [];
+      openaiUp = true;
+      const strong = await review(['openai'], config, { system: 's', user: 'u' }, ['openai'], [], false, 'strong');
+      eq([sent, strong.model], [['gpt-6.1-sol'], 'gpt-6.1-sol'], 'strong review: OpenAI is asked with Sol');
+    } finally {
+      globalThis.fetch = saved.fetch;
+      for (const [k, v] of [['OPENAI_API_KEY', saved.openai], ['XAI_API_KEY', saved.xai]]) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+  {
+    const verdict = { pass: true, blocking: 0, overridden: false, reason: 'no critical or high findings' };
+    const tiered = { vendor: 'openai', model: 'gpt-6.1-terra', tier: 'light', tierReason: 'docs/tests only' };
+    const c = renderComment({ reviewer: tiered, authors: ['anthropic'], findings: [], wouldDoDifferently: '', verdict, note: '' });
+    eq(c.includes('**Reviewer:** openai (gpt-6.1-terra); light tier: docs/tests only'), true, 'the comment names the tier and why');
+    const plain = renderComment({ reviewer: { vendor: 'openai', model: 'gpt-6.1-sol' }, authors: ['anthropic'], findings: [], wouldDoDifferently: '', verdict, note: '' });
+    eq(plain.includes('**Reviewer:** openai (gpt-6.1-sol)') && !plain.includes('tier'), true, 'no tier: the reviewer line is unchanged');
+    const s = renderSummary({ verdict, authors: ['anthropic'], reviewerUsed: tiered, note: '' });
+    eq(s.includes('Reviewer: openai (gpt-6.1-terra); light tier: docs/tests only.'), true, 'the step summary names the tier and why');
+  }
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-tier-dry-'));
+    const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'x\n');
+    g('add', '.');
+    g('commit', '-qm', 'init');
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'y\n');
+    g('commit', '-qam', 'docs');
+    const run = () => spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    let r = run();
+    eq(r.stdout.includes('model tier:      light (docs/tests only)'), true, 'dry-run: a docs-only change prints the light tier and why');
+    fs.mkdirSync(path.join(consumer, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(consumer, '.github', 'workflows', 'ci.yml'), 'on: push\n');
+    g('add', '.');
+    g('commit', '-qm', 'ci');
+    r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~2'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    eq(r.stdout.includes('model tier:      strong (risky path: `.github/workflows/ci.yml`)'), true, 'dry-run: a workflow change prints the strong tier');
+    eq(r.stdout.includes(`reviewer:        xai (${config.models.xai})`), true, 'dry-run: the reviewer line shows the model for the tier');
+    fs.mkdirSync(path.join(consumer, 'src', 'auth'), { recursive: true });
+    fs.writeFileSync(path.join(consumer, 'src', 'auth', 'session.ts'), 'export const a = 1;\n');
+    g('add', '.');
+    g('commit', '-qm', 'auth');
+    g('mv', 'src/auth/session.ts', 'src/session.ts');
+    g('commit', '-qm', 'move');
+    r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    eq(r.stdout.includes('model tier:      strong (risky path: `src/auth/session.ts`)'), true,
+      'dry-run: a real git rename out of a risky path is strong (paths from name-status)');
   }
 
   // ── forge-ci fix round 1: advisory step summary, crash-path exit code ───

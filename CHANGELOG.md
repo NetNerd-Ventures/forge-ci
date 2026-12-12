@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.4.1 — proposed, not released
+## Unreleased
 
-Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
+Proposed in CMD-016 (#14); not tagged. The version and date go in when Andy releases it. Nothing changes for callers that do not set `fail-closed`, apart from the always-on items below (sticky-comment author, `config-path` from base), none of which changes a pass or fail.
 
 - `cross-model-review.yml`: new input `fail-closed` (boolean, default `false`). When true, a draft PR run is named `cross-model review (draft, not reviewed)`, so the required `review / cross-model review` is never reported by a draft. A `merge_group` run fails instead of passing. The script gets `--fail-closed`.
 - `scripts/cross-model-review.mjs --fail-closed`: a change with no AI vendor from config `authors` in its commits (`author vendor unknown`) fails without a model call. `review-override` still passes it.
@@ -12,8 +12,33 @@ Proposed in CMD-016; not tagged. The date goes in when Andy releases it. Nothing
 - Always on (S-F14-4), accepted by Router as an always-on change: `config-path` is read from the base branch (`git show origin/<base>:<path>`), not the PR head; a path missing on base falls back silently to the forge-ci default config (no failure, no warning). No caller sets `config-path` today, so nothing changes for them.
 - `fail-closed` only (S-F14-3, round 3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. With the flag off, the PR-head checkout and the fetch are exactly v1.4.0 (complementary checkout steps; plain `git fetch`). Not exercised by a live run before release.
 - New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
-- Release (only with Andy's go): merge, create the immutable `v1.4.1` tag on the merge commit, then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.4.0`, which stays at `14668a7`.
+- Release (only with Andy's go): merge, create the immutable `v1.7.0` tag on the merge commit (a new input, so a minor bump), then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.6.0`, which stays at `d312c91`.
 - Merged with 1.4.0: the always-on "reviewer is not a detected author" assertion skips the one flagged same-vendor case from 1.4.0 (exactly one review key, held by an author).
+- Merged with 1.6.0: `review()` takes the model tier after the authorship arguments; the not-an-author assertion runs at both tiers. "Flag off = v1.4.0" above now means flag off = v1.6.0.
+
+## 1.6.0 — 2026-12-12
+
+#26.
+
+- `cross-model-review`: the review model follows the change. New optional `lightModels` (with `lightLookedUp`) and `routing` config: docs/tests-only changes and ordinary code go to a vendor's light model, changes with risky paths or changed lines (auth, permissions, secrets, migrations, SQL, workflows, deploy, infra, webhooks) or a diff over 60 KB to its strong `models` entry. OpenAI's light model is `gpt-6.1-terra` ($1/$5 per M tokens; Sol stays the strong one at $2/$10); xAI and Anthropic keep one model. A fallback vendor keeps the tier. The sticky comment, step summary and `--dry-run` name the tier and why. A config without `lightModels` behaves as before.
+
+## 1.5.1 — 2026-12-09
+
+#23.
+
+- `deploy-status.yml`: when several Vercel projects fail on the production branch at once, a job that loses the race to create the `deploy-failure` label (HTTP 422) now re-reads the label and still files its issue, instead of failing the step with no issue. Same fix `deployment-status.yml` shipped with in 1.5.0. No input or permission change.
+
+## 1.5.0 — 2026-12-09
+
+#20, #21. Deploy targets: repos that deploy themselves (any cloud) can use forge-ci without Vercel or Supabase. forge-ci still never deploys, migrates, or holds cloud credentials.
+
+- No existing caller changes: `deploy-status.yml` and `migrate.yml` are untouched; promote's new inputs default off.
+- New `deployment-status.yml` (caller job id `status`): reads the GitHub Deployment the consumer's own deploy workflow posts for the pushed SHA and fails unless it ends `success`. A separate workflow because its caller must grant `deployments: read`, which GitHub checks against the caller's grant at run creation; no secrets, `timeout-minutes` max 55.
+- New `scripts/wait-for-github-deployment.cjs` (with `test/_test-wait-for-github-deployment.cjs`). `wait-for-vercel-deploy.cjs` now exports `fetchJson` and `sleepUntil`; no behaviour change.
+- `promote.yml`: opt-in `require-staging-deployment` (plus `units`, `staging-environment`) gates the promote on a green staging Deployment per touched unit and lists them in the PR body. The `forge-ci-app` App needs Deployments: read first; job permissions unchanged.
+- New fixture `test/fixtures/consumer-handoff/` with a `deploy.yml` stub of the contract; README "Deploy targets" documents it.
+- Drift: the offline check accepts Drizzle-style `0000_name.sql` in any `migrations-dir`. `--check-db` still reads the Supabase `_migration_log` ledger only, so handoff consumers must not pass it.
+- `cross-model-review`: project rules follow the `@AGENTS.md` import. Each `@AGENTS.md` line in `<base>:CLAUDE.md` is replaced by `<base>:AGENTS.md`, so a pointer CLAUDE.md (import plus Claude-only extras) now gives the reviewer the real rules; a missing CLAUDE.md falls back to AGENTS.md. A base with neither file now reviews with no project rules (it used to fail on `git show`). `--dry-run` prints `rules from:`.
 
 ## 1.4.0 — 2026-12-08
 

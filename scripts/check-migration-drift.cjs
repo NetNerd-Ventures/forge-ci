@@ -38,6 +38,12 @@
  *   MIGRATIONS_DIR         Migrations dir, relative to REPO_ROOT (default: supabase/migrations)
  *   MIGRATION_LEDGER_TABLE Ledger table name (default: _migration_log)
  *
+ * Offline mode accepts any directory of `NNN..._lower_snake.sql` files via
+ * MIGRATIONS_DIR, Drizzle's `0000_name.sql` included (non-SQL entries such as
+ * `meta/_journal.json` are ignored). --check-db reads the Supabase
+ * `_migration_log` ledger only; handoff consumers own their own ledger and
+ * must not pass --check-db.
+ *
  * The --check-db summary line always has the shape "N orphans, M unapplied"
  * so a workflow can grep it. Exit 2 if the migrations directory is missing.
  * Exit 1 on any other error. Warnings alone exit 0.

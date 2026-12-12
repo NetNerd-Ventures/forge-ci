@@ -77,9 +77,9 @@ fs.writeFileSync(path.join(STUB_DIR, 'psql'), STUB, { mode: 0o755 });
 // ── fixture tree ───────────────────────────────────────────────────────────
 
 let caseNo = 0;
-function makeCase(migrations) {
+function makeCase(migrations, migrationsDir = 'supabase/migrations') {
   const dir = path.join(TMP_ROOT, `case-${++caseNo}`);
-  const migDir = path.join(dir, 'supabase', 'migrations');
+  const migDir = path.join(dir, ...migrationsDir.split('/'));
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
   fs.mkdirSync(migDir, { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(dir, 'scripts', 'check-migration-drift.cjs'));
@@ -244,6 +244,24 @@ const DB = { DATABASE_URL: 'postgresql://stub' };
   const r = spawnSync(process.execPath, [SCRIPT], { env: { ...process.env, REPO_ROOT: root }, encoding: 'utf8' });
   ok(r.status === 2 && r.stderr.includes('Migrations directory not found'), 'missing dir exits 2', `status=${r.status}\n      stderr=${r.stderr}`);
   fs.rmSync(root, { recursive: true, force: true });
+}
+
+// ── Drizzle-style files in a configurable dir (handoff consumers) ──────────
+{
+  const dir = makeCase(['0000_brave_lion.sql', '0001_add_site.sql'], 'db/migrations');
+  fs.mkdirSync(path.join(dir, 'db', 'migrations', 'meta'));
+  fs.writeFileSync(path.join(dir, 'db', 'migrations', 'meta', '_journal.json'), '{}\n');
+  const r = run(dir, [], { env: { MIGRATIONS_DIR: 'db/migrations' } });
+  eq(r.status, 0, 'drizzle names: exits 0');
+  ok(!/Bad filename/.test(r.all), 'drizzle names: no Bad filename', r.all);
+  ok(!/Gaps/.test(r.all), 'drizzle names: no Gaps', r.all);
+  ok(!/Duplicate/.test(r.all), 'drizzle names: no Duplicate', r.all);
+}
+{
+  const dir = makeCase(['0000_a.sql', '0002_c.sql'], 'db/migrations');
+  const r = run(dir, [], { env: { MIGRATIONS_DIR: 'db/migrations' } });
+  eq(r.status, 0, 'drizzle gap: still exits 0');
+  ok(/Gaps in the sequence: 001/.test(r.all), 'drizzle gap: warns Gaps in the sequence: 001', r.all);
 }
 
 if (fail.length) {
