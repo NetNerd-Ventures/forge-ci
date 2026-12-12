@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-09 (#23 merged; 1.5.1 release)
+**Last pruned:** 2026-12-12 (review long-line crop in flight)
 
 ## Current state
 
@@ -20,6 +20,10 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   Released 2026-12-09 as `v1.5.1`.
 
 ## In flight
+
+- `fix/review-crop-long-lines` (draft): cross-model review crops unchanged text on long
+  lines before the diff cap, so a one-word edit to a minified file no longer reads as
+  "PR too large". Ported from a consumer that hit it; needs a release to reach `@v1`.
 
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
