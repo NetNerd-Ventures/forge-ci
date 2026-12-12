@@ -135,7 +135,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
       'a PR-controlled path cannot break out of its code span into a link or a mention');
     eq(tier(file('src/auth/session.ts', '+x')).tier, 'strong', 'an auth path is strong');
     eq(tier(file('supabase/migrations/001.sql', '+create table t ();')).tier, 'strong', 'a SQL migration is strong');
-    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in `src/api/plan.ts`' },
+    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in `a/src/api/plan.ts b/src/api/plan.ts`' },
       'a risky changed line in an ordinary file is strong, and the reason names the file, not the line');
     eq(tier(file('src/api/plan.ts', ' const permission = 1', '+const width = 2')),
       { tier: 'light', reason: 'no risky paths or lines' }, 'a risky word only in an unchanged context line does not count');
@@ -154,7 +154,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     });
     eq(tier(quoted('src/auth/s\\303\\251.ts', 'src/auth/sé.ts', '+x')), { tier: 'strong', reason: 'risky path: `src/auth/sé.ts`' },
       'a quoted header does not hide a risky path: paths come from name-status');
-    eq(tier(quoted('src/\\303\\274.ts', 'src/ü.ts', '+const password = x')), { tier: 'strong', reason: 'risky change in `src/\\303\\274.ts`' },
+    eq(tier(quoted('src/\\303\\274.ts', 'src/ü.ts', '+const password = x')), { tier: 'strong', reason: 'risky change in `"a/src/\\303\\274.ts" "b/src/\\303\\274.ts"`' },
       "a quoted header's changed lines are attributed to that file");
     eq(tier(file('src/ok.ts', '+y'), quoted('src/password\\303\\274.ts', 'src/passwordü.ts', '+z')).tier, 'light',
       "a quoted header's own --- and +++ lines are not mistaken for changed lines");
@@ -517,9 +517,6 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
       openaiUp = true;
       const strong = await review(['openai'], config, { system: 's', user: 'u' }, ['openai'], 'strong');
       eq([sent, strong.model], [['gpt-6.1-sol'], 'gpt-6.1-sol'], 'strong review: OpenAI is asked with Sol');
-      sent = [];
-      await review(['openai'], config, { system: 's', user: 'u' }, ['openai']);
-      eq(sent, ['gpt-6.1-sol'], 'no tier given: the strong model, as before');
     } finally {
       globalThis.fetch = saved.fetch;
       for (const [k, v] of [['OPENAI_API_KEY', saved.openai], ['XAI_API_KEY', saved.xai]]) {

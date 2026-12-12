@@ -17,12 +17,6 @@
  * Authorship comes from commit author emails and Co-Authored-By trailers on
  * the commits since the base ref, matched against the domains in the config.
  *
- * Model tier (chooseTier, config routing): docs/tests-only changes and
- * ordinary code go to a vendor's light model (lightModels) when it has one;
- * changes with risky paths or lines, or a large diff, go to its strong one
- * (models). A cost choice: both tiers review and block. Without lightModels
- * in the config every review uses models[vendor].
- *
  * Verdict: any critical/high finding fails the check unless the PR carries
  * the `review-override` label. A review that could not run (every eligible
  * vendor failed, the diff is over the cap, the comment could not be written)
@@ -150,9 +144,7 @@ export function chooseTier(diff, config, paths) {
   let inHeader = false;
   for (const line of diff.split('\n')) {
     if (line.startsWith('diff --git ')) {
-      // The new-side name, quoted by Git or not; only used to name the file in the reason.
-      const m = /^diff --git (?:"a\/(?:[^"\\]|\\.)*"|a\/.*?) (?:"b\/((?:[^"\\]|\\.)*)"|b\/(.*))$/.exec(line);
-      current = m ? (m[1] ?? m[2]) : '(a changed file)';
+      current = line.slice('diff --git '.length); // "a/x b/x", quoted or not: only names the file in the reason
       inHeader = true;
     } else if (line.startsWith('@@')) {
       inHeader = false;
@@ -497,7 +489,7 @@ async function callVendor(vendor, config, prompt, tier) {
 }
 
 /** Asks each vendor in order at the given tier (chooseTier); a fallback keeps the tier. */
-export async function review(order, config, prompt, available = [], tier = 'strong') {
+export async function review(order, config, prompt, available = [], tier) {
   if (!order.length) throw new Error(noReviewerReason(available));
   const errors = [];
   for (const vendor of order) {
@@ -581,7 +573,7 @@ export function renderComment({ reviewer, authors, findings, wouldDoDifferently,
 
 /** "openai (gpt-6.1-terra); light tier: docs/tests only", or just "vendor (model)" with no tier. */
 function reviewerText({ vendor, model, tier, tierReason }) {
-  return `${vendor} (${model})${tier ? `; ${tier} tier: ${tierReason}` : ''}`;
+  return `${vendor} (${model})${tierReason ? `; ${tier} tier: ${tierReason}` : ''}`;
 }
 
 function indent(block) {
@@ -774,8 +766,7 @@ async function main() {
   if (reviewer.selfReview) notes.push(`Same-vendor review: ${vendor} helped write this change and is the only vendor with a key configured. Add another vendor's key for an independent review.`);
   if (errors.length) notes.push(`Fell back to ${vendor} after: ${errors.map((e) => e.split('\n')[0]).join('; ')}`);
   const note = notes.join('\n\n');
-  const reviewerUsed = tierReason ? { vendor, model, tier, tierReason } : { vendor, model };
-  return finish({ reviewerUsed, findings: r.findings, wouldDoDifferently: r.would_do_differently, verdict, note });
+  return finish({ reviewerUsed: { vendor, model, tier, tierReason }, findings: r.findings, wouldDoDifferently: r.would_do_differently, verdict, note });
 }
 
 function commentTarget(env) {
