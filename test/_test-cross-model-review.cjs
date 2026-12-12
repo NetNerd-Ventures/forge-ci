@@ -76,6 +76,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     renderSummary,
     chooseTier,
     modelFor,
+    parseNameStatus,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -118,11 +119,16 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(loadConfig(legacy).models.openai, 'gpt-6.1-sol', 'a config without lightModels or routing still loads');
   }
   {
-    const file = (p, ...lines) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n${lines.join('\n')}\n`;
-    const tier = (diff) => chooseTier(diff, config);
+    // A diff section plus the paths `git diff -z --name-status` reports for it.
+    const file = (p, ...lines) => ({ diff: `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n${lines.join('\n')}\n`, paths: [p] });
+    const join = (...parts) => parts.reduce((a, b) => ({ diff: a.diff + b.diff, paths: [...a.paths, ...b.paths] }), { diff: '', paths: [] });
+    const tier = (...parts) => {
+      const { diff, paths } = join(...parts);
+      return chooseTier(diff, config, paths);
+    };
     eq(tier(file('README.md', '+permission notes', '-old')), { tier: 'light', reason: 'docs/tests only' },
       'docs-only change is light even when it mentions a risky word');
-    eq(tier(file('src/a.test.ts', '+expect(secret)') + file('docs/x.md', '+y')).tier, 'light', 'tests plus docs is light');
+    eq(tier(file('src/a.test.ts', '+expect(secret)'), file('docs/x.md', '+y')).tier, 'light', 'tests plus docs is light');
     eq(tier(file('.github/workflows/ci.yml', '+  run: x')), { tier: 'strong', reason: 'risky path: `.github/workflows/ci.yml`' },
       'a workflow change is strong and names the path in a code span');
     eq(tier(file('auth`](https://evil.example)@org/team.ts', '+x')).reason, 'risky path: `auth](https://evil.example)@org/team.ts`',
@@ -136,11 +142,35 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(tier(file('src/ui/board.tsx', '+gap: 1rem;')), { tier: 'light', reason: 'no risky paths or lines' }, 'ordinary code is light');
     const big = file('src/ui/board.tsx', `+${'x'.repeat(config.routing.strongAboveBytes)}`);
     eq(tier(big), { tier: 'strong', reason: `diff over ${config.routing.strongAboveBytes} bytes` }, 'a large ordinary diff is strong');
-    eq(tier(''), { tier: 'light', reason: 'no risky paths or lines' }, 'an empty diff is light');
+    eq(tier(), { tier: 'light', reason: 'no risky paths or lines' }, 'an empty diff is light');
     eq(tier(file('src/a.ts', '+++secretCount;')).tier, 'strong', 'an added line starting with ++ is a changed line, not a file header');
     const { lightModels, ...noLight } = config;
-    eq(chooseTier(file('src/auth.ts', '+x'), noLight), { tier: 'strong', reason: '' },
+    eq(chooseTier(file('src/auth.ts', '+x').diff, noLight, ['src/auth.ts']), { tier: 'strong', reason: '' },
       'without lightModels every review uses models[vendor] and says nothing about tiers');
+
+    // Git quotes a header path with non-ASCII, quotes or backslashes; the path list never is.
+    const quoted = (name, path, ...lines) => ({
+      diff: `diff --git "a/${name}" "b/${name}"\n--- "a/${name}"\n+++ "b/${name}"\n@@ -1 +1 @@\n${lines.join('\n')}\n`, paths: [path],
+    });
+    eq(tier(quoted('src/auth/s\\303\\251.ts', 'src/auth/sé.ts', '+x')), { tier: 'strong', reason: 'risky path: `src/auth/sé.ts`' },
+      'a quoted header does not hide a risky path: paths come from name-status');
+    eq(tier(quoted('src/\\303\\274.ts', 'src/ü.ts', '+const password = x')), { tier: 'strong', reason: 'risky change in `src/\\303\\274.ts`' },
+      "a quoted header's changed lines are attributed to that file");
+    eq(tier(file('src/ok.ts', '+y'), quoted('src/password\\303\\274.ts', 'src/passwordü.ts', '+z')).tier, 'light',
+      "a quoted header's own --- and +++ lines are not mistaken for changed lines");
+    // A pure rename has no hunk; the old path is in the list and must count.
+    const rename = (from, to, ...lines) => ({
+      diff: `diff --git a/${from} b/${to}\nsimilarity index 100%\nrename from ${from}\nrename to ${to}\n${lines.length ? `@@ -1 +1 @@\n${lines.join('\n')}\n` : ''}`,
+      paths: [from, to],
+    });
+    eq(tier(rename('src/auth/session.ts', 'src/session.ts')), { tier: 'strong', reason: 'risky path: `src/auth/session.ts`' },
+      'renaming a file out of a risky path is strong');
+    eq(tier(rename('src/notes.ts', 'docs/notes.md', '+const password = x')).tier, 'strong',
+      'renaming code into docs/ is not docs-only, so a risky line still counts');
+    eq(parseNameStatus('M\0.github/workflows/my ci.yml\0R100\0src/auth/s.ts\0src/s.ts\0C75\0a.ts\0b.ts\0D\0gone.ts\0'),
+      ['.github/workflows/my ci.yml', 'src/auth/s.ts', 'src/s.ts', 'a.ts', 'b.ts', 'gone.ts'],
+      'name-status -z: both names for renames and copies, spaces kept, nothing quoted');
+    eq(parseNameStatus(''), [], 'name-status -z: no changes, no paths');
     eq(modelFor('openai', 'light', config), 'gpt-6.1-terra', 'light tier, vendor with a light model');
     eq(modelFor('xai', 'light', config), config.models.xai, 'light tier, vendor without one: its only model');
     eq(modelFor('openai', 'strong', config), 'gpt-6.1-sol', 'strong tier: the strong model');
@@ -531,6 +561,17 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     });
     eq(r.stdout.includes('model tier:      strong (risky path: `.github/workflows/ci.yml`)'), true, 'dry-run: a workflow change prints the strong tier');
     eq(r.stdout.includes(`reviewer:        xai (${config.models.xai})`), true, 'dry-run: the reviewer line shows the model for the tier');
+    fs.mkdirSync(path.join(consumer, 'src', 'auth'), { recursive: true });
+    fs.writeFileSync(path.join(consumer, 'src', 'auth', 'session.ts'), 'export const a = 1;\n');
+    g('add', '.');
+    g('commit', '-qm', 'auth');
+    g('mv', 'src/auth/session.ts', 'src/session.ts');
+    g('commit', '-qm', 'move');
+    r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    eq(r.stdout.includes('model tier:      strong (risky path: `src/auth/session.ts`)'), true,
+      'dry-run: a real git rename out of a risky path is strong (paths from name-status)');
   }
 
   // ── forge-ci fix round 1: advisory step summary, crash-path exit code ───

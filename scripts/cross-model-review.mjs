@@ -129,29 +129,30 @@ export function loadConfig(file = path.join(HERE, 'cross-model-review.config.jso
 
 /**
  * Which model tier reviews the change: `light` (lightModels) or `strong`
- * (models). Every changed path matching routing.lightPaths -> light. Else a
- * path matching riskyPaths, a changed +/- line matching riskyLines, or a diff
- * over strongAboveBytes -> strong. Else light. The reason names a path or the
- * size, never a line's text (a changed line can hold a secret).
+ * (models). `paths` is every old and new path the change touches
+ * (parseNameStatus), so a rename's source counts and Git's quoting of unusual
+ * names cannot hide one. Every path matching routing.lightPaths -> light.
+ * Else a path matching riskyPaths, a changed +/- line matching riskyLines, or
+ * a diff over strongAboveBytes -> strong. Else light. The reason names a path
+ * or the size, never a line's text (a changed line can hold a secret).
  * ponytail: keyword heuristic over the diff; a cost choice, not a gate (both
  * tiers review and block), so a change that dodges the keywords gets the
  * light model, not no review. Widen the patterns if one slips through.
  */
-export function chooseTier(diff, config) {
+export function chooseTier(diff, config, paths) {
   if (!config.lightModels) return { tier: 'strong', reason: '' };
   const r = config.routing;
   const compile = (list) => list.map((p) => new RegExp(p, 'i'));
   const [lightPaths, riskyPaths, riskyLines] = [r.lightPaths, r.riskyPaths, r.riskyLines].map(compile);
   const matches = (res, s) => res.some((x) => x.test(s));
-  const paths = [];
   let riskyFile = null;
   let current = null;
   let inHeader = false;
   for (const line of diff.split('\n')) {
-    const m = /^diff --git a\/.* b\/(.*)$/.exec(line);
-    if (m) {
-      [, current] = m;
-      paths.push(current);
+    if (line.startsWith('diff --git ')) {
+      // The new-side name, quoted by Git or not; only used to name the file in the reason.
+      const m = /^diff --git (?:"a\/(?:[^"\\]|\\.)*"|a\/.*?) (?:"b\/((?:[^"\\]|\\.)*)"|b\/(.*))$/.exec(line);
+      current = m ? (m[1] ?? m[2]) : '(a changed file)';
       inHeader = true;
     } else if (line.startsWith('@@')) {
       inHeader = false;
@@ -168,6 +169,22 @@ export function chooseTier(diff, config) {
   if (riskyFile) return { tier: 'strong', reason: `risky change in ${code(riskyFile)}` };
   if (Buffer.byteLength(diff, 'utf8') > r.strongAboveBytes) return { tier: 'strong', reason: `diff over ${r.strongAboveBytes} bytes` };
   return { tier: 'light', reason: 'no risky paths or lines' };
+}
+
+/**
+ * Paths from `git diff -z --name-status`: one name per entry, two for a rename
+ * or copy (R/C), never quoted.
+ */
+export function parseNameStatus(z) {
+  const fields = z.split('\0').filter(Boolean);
+  const paths = [];
+  for (let i = 0; i < fields.length;) {
+    const status = fields[i++];
+    const count = /^[RC]/.test(status) ? 2 : 1;
+    paths.push(...fields.slice(i, i + count));
+    i += count;
+  }
+  return paths;
 }
 
 /** The model a vendor reviews with at a tier: its light model if it has one, else its only one. */
@@ -682,7 +699,8 @@ async function main() {
   const reviewer = chooseReviewer(ai, config, available);
   const diff = git(['diff', `${args.base}...HEAD`]);
   const size = checkDiffSize(diff, config);
-  const { tier, reason: tierReason } = chooseTier(diff, config);
+  const paths = parseNameStatus(git(['diff', '-z', '--name-status', `${args.base}...HEAD`]));
+  const { tier, reason: tierReason } = chooseTier(diff, config, paths);
   // The rules come from the base branch, not the PR head: a PR cannot
   // rewrite the standard it is graded against.
   const show = (f) => {
