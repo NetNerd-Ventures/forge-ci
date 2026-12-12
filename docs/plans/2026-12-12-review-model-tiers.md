@@ -38,10 +38,10 @@
 **Interfaces:**
 - Produces: `chooseTier(diff: string, config) -> { tier: 'light'|'strong', reason: string }` and `modelFor(vendor, tier, config) -> string`.
 
-- [ ] **Step 1: Write the failing tests** for config shape, validation, `chooseTier` (docs-only, tests-only, workflow path, risky line in an ordinary file, risky word only in context lines, size threshold, ordinary code, empty diff, config without `lightModels`) and `modelFor`.
-- [ ] **Step 2: Run them and see them fail**
-- [ ] **Step 3: Implement**
-- [ ] **Step 4: Gate**
+- [x] **Step 1: Write the failing tests** for config shape, validation, `chooseTier` (docs-only, tests-only, workflow path, risky line in an ordinary file, risky word only in context lines, size threshold, ordinary code, empty diff, config without `lightModels`) and `modelFor`.
+- [x] **Step 2: Run them and see them fail**
+- [x] **Step 3: Implement**
+- [x] **Step 4: Gate**
 
 **Gate:** `node test/_test-cross-model-review.cjs`
 
@@ -51,10 +51,10 @@
 - Modify: `scripts/cross-model-review.mjs` (`callVendor`, `review`, `renderComment`, `renderSummary`, `main`, header comment)
 - Test: `test/_test-cross-model-review.cjs`
 
-- [ ] **Step 1: Write the failing tests**: the comment and the summary name the tier and reason when present and stay unchanged when absent; the dry run prints `model tier:` and the light model for a docs-only change in a temporary consumer repo.
-- [ ] **Step 2: Run them and see them fail**
-- [ ] **Step 3: Implement**
-- [ ] **Step 4: Gate**
+- [x] **Step 1: Write the failing tests**: the comment and the summary name the tier and reason when present and stay unchanged when absent; the dry run prints `model tier:` and the light model for a docs-only change in a temporary consumer repo.
+- [x] **Step 2: Run them and see them fail**
+- [x] **Step 3: Implement**
+- [x] **Step 4: Gate**
 
 **Gate:** `node test/_test-cross-model-review.cjs`
 
@@ -65,8 +65,8 @@
 - Modify: `CHANGELOG.md` (Unreleased entry)
 - Modify: `brain/STATE.md`
 
-- [ ] **Step 1: Write the docs**
-- [ ] **Step 2: Full gate**
+- [x] **Step 1: Write the docs**
+- [ ] **Step 2: Full gate** (local sandbox: all JS harnesses but `_test-migrate-sh.cjs`, `test_hygiene.sh`, `test_cross_model_review_setup.sh`, actionlint and shellcheck pass; `_test-migrate-sh.cjs`, `test_open_pr.sh` and `test_apply_rulesets.sh` fail identically on unmodified `main` because the sandbox blocks their temp dirs. CI runs the full gate.)
 
 **Gate:** `bash test/run.sh && actionlint .github/workflows/*.yml test/fixtures/*/.github/workflows/*.yml && shellcheck -x scripts/*.sh test/*.sh`
 
