@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 — 2026-12-12
+
+#25.
+
+- `cross-model-review`: unchanged text on lines over 2000 characters is cropped before the diff size cap (long context lines, and the shared start and end of a removed/added pair, keeping 200 characters of context and a `[N unchanged chars cropped]` mark). A one-word edit to a minified file (built HTML, bundled JS, SVG) no longer reads as "PR too large". Changed text is never hidden: a line rewritten end to end still counts in full against the cap.
+
 ## 1.6.0 — 2026-12-12
 
 #26.
