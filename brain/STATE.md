@@ -5,7 +5,7 @@ has the detail. **Delete a line when the thread closes** — an open-threads fil
 prunes stops being trusted, and an untrusted one is worse than none.
 
 Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/software-development-factory]]`).
-**Last pruned:** 2026-12-12 (#26 merged; 1.6.0 release)
+**Last pruned:** 2026-12-12 (#25 merged; 1.6.1 release)
 
 ## Current state
 
@@ -20,19 +20,17 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
   Released 2026-12-09 as `v1.5.1`.
 - 1.6.0 = #26 (review model tiers: OpenAI `gpt-6.1-terra` for ordinary changes,
   `gpt-6.1-sol` for risky or large ones). Released 2026-12-12 as `v1.6.0`.
+- 1.6.1 = #25 (review crops unchanged text on long lines before the size cap).
+  Released 2026-12-12 as `v1.6.1`.
 
 ## In flight
-
-- `fix/review-crop-long-lines` (draft): cross-model review crops unchanged text on long
-  lines before the diff cap, so a one-word edit to a minified file no longer reads as
-  "PR too large". Ported from a consumer that hit it; needs a release to reach `@v1`.
 
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
 - 1.6.0 live check (human): on the first consumer PR after `v1` moves, the sticky comment
   names `gpt-6.1-terra` for an ordinary change and `gpt-6.1-sol` for one touching auth or
-  workflows. #14 and #25 need a rebase onto #26.
+  workflows. #14 merged main (1.6.0) 2026-12-12; it may need 1.6.1 merged in too.
 - `test_open_pr.sh` / `test_apply_rulesets.sh`: when `mktemp` fails they run their fixture
   git commands in the caller's checkout (stray commits and branches, seen 2026-12-12 in a
   sandbox). Needs a guard.
