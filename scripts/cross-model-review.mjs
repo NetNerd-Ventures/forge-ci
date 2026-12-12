@@ -17,6 +17,12 @@
  * Authorship comes from commit author emails and Co-Authored-By trailers on
  * the commits since the base ref, matched against the domains in the config.
  *
+ * Model tier (chooseTier, config routing): docs/tests-only changes and
+ * ordinary code go to a vendor's light model (lightModels) when it has one;
+ * changes with risky paths or lines, or a large diff, go to its strong one
+ * (models). A cost choice: both tiers review and block. Without lightModels
+ * in the config every review uses models[vendor].
+ *
  * Verdict: any critical/high finding fails the check unless the PR carries
  * the `review-override` label. A review that could not run (every eligible
  * vendor failed, the diff is over the cap, the comment could not be written)
@@ -440,10 +446,10 @@ function parseReview(vendor, text) {
   return parsed;
 }
 
-async function callVendor(vendor, config, prompt) {
+async function callVendor(vendor, config, prompt, tier) {
   const key = process.env[KEY_ENV[vendor]];
   if (!key) throw new Error(`${vendor}: ${KEY_ENV[vendor]} is not set`);
-  const model = config.models[vendor];
+  const model = modelFor(vendor, tier, config);
   const req = requestFor(vendor, { model, ...prompt, maxTokens: config.maxOutputTokens, key });
   let res;
   let text;
@@ -470,12 +476,13 @@ async function callVendor(vendor, config, prompt) {
   return { model, review: parseReview(vendor, extractText(vendor, data)) };
 }
 
-export async function review(order, config, prompt, available = []) {
+/** Asks each vendor in order at the given tier (chooseTier); a fallback keeps the tier. */
+export async function review(order, config, prompt, available = [], tier = 'strong') {
   if (!order.length) throw new Error(noReviewerReason(available));
   const errors = [];
   for (const vendor of order) {
     try {
-      const { model, review: r } = await callVendor(vendor, config, prompt);
+      const { model, review: r } = await callVendor(vendor, config, prompt, tier);
       return { vendor, model, review: r, errors };
     } catch (err) {
       errors.push(`${err.message}`);
@@ -512,7 +519,7 @@ export function renderComment({ reviewer, authors, findings, wouldDoDifferently,
     if (verdict.advisory) lines.push('', '_Advisory mode: this review does not block the merge._');
     const authorText = authors == null ? 'unknown (the run failed first)' : authors.length ? authors.join(', ') : 'none (no commits)';
     lines.push(`**Author vendors:** ${authorText}`);
-    if (reviewer) lines.push(`**Reviewer:** ${reviewer.vendor} (${reviewer.model})`);
+    if (reviewer) lines.push(`**Reviewer:** ${reviewerText(reviewer)}`);
     if (note) lines.push('', note);
     if (ordered) {
       lines.push('', `### Findings (${ordered.length})`);
@@ -550,6 +557,11 @@ export function renderComment({ reviewer, authors, findings, wouldDoDifferently,
     body += '\n\n(truncated: see the workflow log)';
   }
   return body;
+}
+
+/** "openai (gpt-6.1-terra); light tier: docs/tests only", or just "vendor (model)" with no tier. */
+function reviewerText({ vendor, model, tier, tierReason }) {
+  return `${vendor} (${model})${tier ? `; ${tier} tier: ${tierReason}` : ''}`;
 }
 
 function indent(block) {
@@ -616,7 +628,7 @@ export function renderSummary({ verdict, authors, reviewerUsed, note }) {
     ? `ADVISORY (would ${verdict.blocking > 0 ? 'FAIL' : 'PASS'}): ${verdict.reason}`
     : `${verdict.pass ? 'PASS' : 'FAIL'}: ${verdict.reason}`;
   const advisoryNote = verdict.advisory ? '\n\n_Advisory mode: this review does not block the merge._' : '';
-  return `## Cross-model review\n\n${label}${advisoryNote}\n\nAuthors: ${authors.join(', ') || 'none'}. Reviewer: ${reviewerUsed ? `${reviewerUsed.vendor} (${reviewerUsed.model})` : 'none'}.${note ? `\n\n${note}` : ''}`;
+  return `## Cross-model review\n\n${label}${advisoryNote}\n\nAuthors: ${authors.join(', ') || 'none'}. Reviewer: ${reviewerUsed ? reviewerText(reviewerUsed) : 'none'}.${note ? `\n\n${note}` : ''}`;
 }
 
 // ── main ──────────────────────────────────────────────────────────────────
@@ -667,6 +679,7 @@ async function main() {
   const reviewer = chooseReviewer(ai, config, available);
   const diff = git(['diff', `${args.base}...HEAD`]);
   const size = checkDiffSize(diff, config);
+  const { tier, reason: tierReason } = chooseTier(diff, config);
   // The rules come from the base branch, not the PR head: a PR cannot
   // rewrite the standard it is graded against.
   const show = (f) => {
@@ -685,7 +698,8 @@ async function main() {
     console.log(`author vendors:  ${authors.join(', ') || '(none)'}`);
     console.log(`ai vendors:      ${ai.join(', ') || '(none)'}`);
     console.log(`available keys:  ${available.join(', ') || '(none)'}`);
-    console.log(`reviewer:        ${reviewer.primary ? `${reviewer.primary} (${config.models[reviewer.primary]})` : `(none: ${noReviewerReason(available)})`}`);
+    console.log(`model tier:      ${tierReason ? `${tier} (${tierReason})` : '(one model per vendor)'}`);
+    console.log(`reviewer:        ${reviewer.primary ? `${reviewer.primary} (${modelFor(reviewer.primary, tier, config)})` : `(none: ${noReviewerReason(available)})`}`);
     console.log(`same-vendor:     ${reviewer.selfReview ? 'yes' : 'no'}`);
     console.log(`fallback order:  ${reviewer.order.slice(1).join(', ') || '(none)'}`);
     console.log(`diff size:       ${size.bytes} bytes (cap ${config.diffCapBytes})${size.ok ? '' : ` -> ${DIFF_TOO_LARGE}`}`);
@@ -728,8 +742,8 @@ async function main() {
     return finish({ reviewerUsed: null, findings: null, wouldDoDifferently: '', verdict, note });
   }
 
-  console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes`);
-  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, available);
+  console.log(`authors: ${authors.join(', ') || 'none'}; reviewer order: ${reviewer.order.join(' -> ')}; diff ${size.bytes} bytes; tier ${tier}${tierReason ? ` (${tierReason})` : ''}`);
+  const { vendor, model, review: r, errors } = await review(reviewer.order, config, prompt, available, tier);
   // The full review always lands in the log; the comment may be truncated.
   console.log('::group::cross-model review JSON');
   console.log(JSON.stringify({ vendor, model, ...r }, null, 2));
@@ -739,7 +753,8 @@ async function main() {
   if (reviewer.selfReview) notes.push(`Same-vendor review: ${vendor} helped write this change and is the only vendor with a key configured. Add another vendor's key for an independent review.`);
   if (errors.length) notes.push(`Fell back to ${vendor} after: ${errors.map((e) => e.split('\n')[0]).join('; ')}`);
   const note = notes.join('\n\n');
-  return finish({ reviewerUsed: { vendor, model }, findings: r.findings, wouldDoDifferently: r.would_do_differently, verdict, note });
+  const reviewerUsed = tierReason ? { vendor, model, tier, tierReason } : { vendor, model };
+  return finish({ reviewerUsed, findings: r.findings, wouldDoDifferently: r.would_do_differently, verdict, note });
 }
 
 function commentTarget(env) {

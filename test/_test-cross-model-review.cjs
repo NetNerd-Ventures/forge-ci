@@ -460,6 +460,77 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md') && sys > 5000, true, 'dry-run: rules are read from the base commit, not the PR head or the working tree');
   }
 
+  // ── model tier: the call, the comment, the summary, the dry run ─────────
+
+  {
+    const saved = { fetch: globalThis.fetch, openai: process.env.OPENAI_API_KEY, xai: process.env.XAI_API_KEY };
+    const reviewJson = JSON.stringify({ findings: [], would_do_differently: '' });
+    let sent = [];
+    let openaiUp = false;
+    globalThis.fetch = async (url, init) => {
+      sent.push(JSON.parse(init.body).model);
+      if (url.includes('openai')) {
+        if (!openaiUp) return { ok: false, status: 503, text: async () => 'down' };
+        return { ok: true, status: 200, text: async () => JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: reviewJson }] }] }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: reviewJson } }] }) };
+    };
+    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.XAI_API_KEY = 'test-key';
+    try {
+      const light = await review(['openai', 'xai'], config, { system: 's', user: 'u' }, ['openai', 'xai'], 'light');
+      eq(sent, ['gpt-6.1-terra', config.models.xai], 'light review: OpenAI is asked with Terra; its fallback keeps the tier with its only model');
+      eq([light.vendor, light.model], ['xai', config.models.xai], 'the model that answered is the one reported');
+      sent = [];
+      openaiUp = true;
+      const strong = await review(['openai'], config, { system: 's', user: 'u' }, ['openai'], 'strong');
+      eq([sent, strong.model], [['gpt-6.1-sol'], 'gpt-6.1-sol'], 'strong review: OpenAI is asked with Sol');
+      sent = [];
+      await review(['openai'], config, { system: 's', user: 'u' }, ['openai']);
+      eq(sent, ['gpt-6.1-sol'], 'no tier given: the strong model, as before');
+    } finally {
+      globalThis.fetch = saved.fetch;
+      for (const [k, v] of [['OPENAI_API_KEY', saved.openai], ['XAI_API_KEY', saved.xai]]) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+  {
+    const verdict = { pass: true, blocking: 0, overridden: false, reason: 'no critical or high findings' };
+    const tiered = { vendor: 'openai', model: 'gpt-6.1-terra', tier: 'light', tierReason: 'docs/tests only' };
+    const c = renderComment({ reviewer: tiered, authors: ['anthropic'], findings: [], wouldDoDifferently: '', verdict, note: '' });
+    eq(c.includes('**Reviewer:** openai (gpt-6.1-terra); light tier: docs/tests only'), true, 'the comment names the tier and why');
+    const plain = renderComment({ reviewer: { vendor: 'openai', model: 'gpt-6.1-sol' }, authors: ['anthropic'], findings: [], wouldDoDifferently: '', verdict, note: '' });
+    eq(plain.includes('**Reviewer:** openai (gpt-6.1-sol)') && !plain.includes('tier'), true, 'no tier: the reviewer line is unchanged');
+    const s = renderSummary({ verdict, authors: ['anthropic'], reviewerUsed: tiered, note: '' });
+    eq(s.includes('Reviewer: openai (gpt-6.1-terra); light tier: docs/tests only.'), true, 'the step summary names the tier and why');
+  }
+  {
+    const consumer = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-tier-dry-'));
+    const g = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: consumer });
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'x\n');
+    g('add', '.');
+    g('commit', '-qm', 'init');
+    fs.writeFileSync(path.join(consumer, 'README.md'), 'y\n');
+    g('commit', '-qam', 'docs');
+    const run = () => spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~1'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    let r = run();
+    eq(r.stdout.includes('model tier:      light (docs/tests only)'), true, 'dry-run: a docs-only change prints the light tier and why');
+    fs.mkdirSync(path.join(consumer, '.github', 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(consumer, '.github', 'workflows', 'ci.yml'), 'on: push\n');
+    g('add', '.');
+    g('commit', '-qm', 'ci');
+    r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~2'], {
+      cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
+    });
+    eq(r.stdout.includes('model tier:      strong (risky path: .github/workflows/ci.yml)'), true, 'dry-run: a workflow change prints the strong tier');
+    eq(r.stdout.includes(`reviewer:        xai (${config.models.xai})`), true, 'dry-run: the reviewer line shows the model for the tier');
+  }
+
   // ── forge-ci fix round 1: advisory step summary, crash-path exit code ───
 
   {
