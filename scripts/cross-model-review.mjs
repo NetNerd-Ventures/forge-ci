@@ -159,10 +159,13 @@ export function chooseTier(diff, config) {
       riskyFile = current;
     }
   }
+  // Paths come from the PR and the reason lands in Markdown: a code span with no
+  // backticks or line breaks cannot become a link, an HTML tag or a mention.
+  const code = (p) => `\`${p.replace(/[`\r\n]/g, '')}\``;
   if (paths.length && paths.every((p) => matches(lightPaths, p))) return { tier: 'light', reason: 'docs/tests only' };
   const riskyPath = paths.find((p) => matches(riskyPaths, p));
-  if (riskyPath) return { tier: 'strong', reason: `risky path: ${riskyPath}` };
-  if (riskyFile) return { tier: 'strong', reason: `risky change in ${riskyFile}` };
+  if (riskyPath) return { tier: 'strong', reason: `risky path: ${code(riskyPath)}` };
+  if (riskyFile) return { tier: 'strong', reason: `risky change in ${code(riskyFile)}` };
   if (Buffer.byteLength(diff, 'utf8') > r.strongAboveBytes) return { tier: 'strong', reason: `diff over ${r.strongAboveBytes} bytes` };
   return { tier: 'light', reason: 'no risky paths or lines' };
 }

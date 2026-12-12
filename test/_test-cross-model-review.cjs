@@ -123,11 +123,13 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(tier(file('README.md', '+permission notes', '-old')), { tier: 'light', reason: 'docs/tests only' },
       'docs-only change is light even when it mentions a risky word');
     eq(tier(file('src/a.test.ts', '+expect(secret)') + file('docs/x.md', '+y')).tier, 'light', 'tests plus docs is light');
-    eq(tier(file('.github/workflows/ci.yml', '+  run: x')), { tier: 'strong', reason: 'risky path: .github/workflows/ci.yml' },
-      'a workflow change is strong and names the path');
+    eq(tier(file('.github/workflows/ci.yml', '+  run: x')), { tier: 'strong', reason: 'risky path: `.github/workflows/ci.yml`' },
+      'a workflow change is strong and names the path in a code span');
+    eq(tier(file('auth`](https://evil.example)@org/team.ts', '+x')).reason, 'risky path: `auth](https://evil.example)@org/team.ts`',
+      'a PR-controlled path cannot break out of its code span into a link or a mention');
     eq(tier(file('src/auth/session.ts', '+x')).tier, 'strong', 'an auth path is strong');
     eq(tier(file('supabase/migrations/001.sql', '+create table t ();')).tier, 'strong', 'a SQL migration is strong');
-    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in src/api/plan.ts' },
+    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in `src/api/plan.ts`' },
       'a risky changed line in an ordinary file is strong, and the reason names the file, not the line');
     eq(tier(file('src/api/plan.ts', ' const permission = 1', '+const width = 2')),
       { tier: 'light', reason: 'no risky paths or lines' }, 'a risky word only in an unchanged context line does not count');
@@ -527,7 +529,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     r = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--base', 'HEAD~2'], {
       cwd: os.tmpdir(), env: { ...process.env, REPO_ROOT: consumer, OPENAI_API_KEY: '', XAI_API_KEY: 'k', ANTHROPIC_API_KEY: '' }, encoding: 'utf8',
     });
-    eq(r.stdout.includes('model tier:      strong (risky path: .github/workflows/ci.yml)'), true, 'dry-run: a workflow change prints the strong tier');
+    eq(r.stdout.includes('model tier:      strong (risky path: `.github/workflows/ci.yml`)'), true, 'dry-run: a workflow change prints the strong tier');
     eq(r.stdout.includes(`reviewer:        xai (${config.models.xai})`), true, 'dry-run: the reviewer line shows the model for the tier');
   }
 
