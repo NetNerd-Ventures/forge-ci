@@ -12,9 +12,16 @@ Proposed in CMD-016 (#14); not tagged. The version and date go in when Andy rele
 - Always on (S-F14-4), accepted by Router as an always-on change: `config-path` is read from the base branch (`git show origin/<base>:<path>`), not the PR head; a path missing on base falls back silently to the forge-ci default config (no failure, no warning). No caller sets `config-path` today, so nothing changes for them.
 - `fail-closed` only (S-F14-3, round 3): the PR-head checkout sets `persist-credentials: false`; the base `git fetch` gets the token through `GIT_CONFIG_*` env for that one command, masked. With the flag off, the PR-head checkout and the fetch are exactly v1.4.0 (complementary checkout steps; plain `git fetch`). Not exercised by a live run before release.
 - New fixture `test/fixtures/consumer-fail-closed/` (the single-tier caller plus `fail-closed: true`). The single-tier and two-tier fixtures are unchanged.
-- Release (only with Andy's go): merge, create the immutable `v1.7.0` tag on the merge commit (a new input, so a minor bump), then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.6.0`, which stays at `d312c91`.
+- Release (only with Andy's go): merge, create the immutable `v1.7.0` tag on the merge commit (a new input, so a minor bump), then move `v1` to it as in README "Tag policy". Rollback: move `v1` back to `v1.6.1`, which stays at `ee9f3cf`.
 - Merged with 1.4.0: the always-on "reviewer is not a detected author" assertion skips the one flagged same-vendor case from 1.4.0 (exactly one review key, held by an author).
-- Merged with 1.6.0: `review()` takes the model tier after the authorship arguments; the not-an-author assertion runs at both tiers. "Flag off = v1.4.0" above now means flag off = v1.6.0.
+- Merged with 1.6.0: `review()` takes the model tier after the authorship arguments; the not-an-author assertion runs at both tiers. "Flag off = v1.4.0" above now means flag off = v1.6.1.
+- Merged with 1.6.1: no code conflict; long-line cropping (#25) applies with the flag on or off.
+
+## 1.6.1 — 2026-12-12
+
+#25.
+
+- `cross-model-review`: unchanged text on lines over 2000 characters is cropped before the diff size cap (long context lines, and the shared start and end of a removed/added pair, keeping 200 characters of context and a `[N unchanged chars cropped]` mark). A one-word edit to a minified file (built HTML, bundled JS, SVG) no longer reads as "PR too large". Changed text is never hidden: a line rewritten end to end still counts in full against the cap.
 
 ## 1.6.0 — 2026-12-12
 
