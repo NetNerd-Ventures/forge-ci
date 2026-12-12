@@ -23,6 +23,10 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
+- `fix/review-crop-long-lines` (draft): cross-model review crops unchanged text on long
+  lines before the diff cap, so a one-word edit to a minified file no longer reads as
+  "PR too large". Ported from a consumer that hit it; needs a release to reach `@v1`.
+
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.
