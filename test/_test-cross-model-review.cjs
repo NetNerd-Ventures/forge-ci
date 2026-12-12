@@ -74,6 +74,8 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     COMMENT_LIMIT,
     parseArgs,
     renderSummary,
+    chooseTier,
+    modelFor,
   } = mod;
 
   const config = loadConfig(CONFIG);
@@ -90,6 +92,56 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     eq(typeof config.lookedUp[v], 'string', `${v} records the date its model id was looked up`);
     eq(Array.isArray(config.fallback[v]), true, `${v} has a fallback order`);
     eq(config.fallback[v].includes(v), false, `${v} never falls back to itself`);
+  }
+
+  // ── model tier: light for ordinary changes, strong for risky or large ───
+
+  eq(config.lightModels, { openai: 'gpt-6.1-terra' }, 'only OpenAI has a light model');
+  eq(config.models.openai, 'gpt-6.1-sol', 'the strong OpenAI model stays Sol');
+  eq(typeof config.lightLookedUp.openai, 'string', 'the light model records when its id was looked up');
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cmr-tier-'));
+    const bad = (patch, re, label) => {
+      const p = path.join(tmp, 'c.json');
+      fs.writeFileSync(p, JSON.stringify({ ...loadConfig(), ...patch }));
+      throws(() => loadConfig(p), re, label);
+    };
+    bad({ lightModels: { mistral: 'x' } }, /lightModels names unknown vendor mistral/, 'a light model for an unknown vendor is rejected');
+    bad({ lightModels: { openai: '' } }, /lightModels\.openai/, 'an empty light model id is rejected');
+    bad({ lightLookedUp: {} }, /lightLookedUp\.openai missing/, 'a light model without its looked-up date is rejected');
+    bad({ routing: undefined }, /routing/, 'light models without a routing block are rejected');
+    bad({ routing: { ...loadConfig().routing, riskyLines: ['('] } }, /routing\.riskyLines/, 'an invalid pattern is rejected at load, not at review time');
+    bad({ routing: { ...loadConfig().routing, strongAboveBytes: 0 } }, /routing\.strongAboveBytes/, 'the size threshold must be a positive integer');
+    const legacy = path.join(tmp, 'legacy.json');
+    const { lightModels, lightLookedUp, routing, ...old } = loadConfig();
+    fs.writeFileSync(legacy, JSON.stringify(old));
+    eq(loadConfig(legacy).models.openai, 'gpt-6.1-sol', 'a config without lightModels or routing still loads');
+  }
+  {
+    const file = (p, ...lines) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n${lines.join('\n')}\n`;
+    const tier = (diff) => chooseTier(diff, config);
+    eq(tier(file('README.md', '+permission notes', '-old')), { tier: 'light', reason: 'docs/tests only' },
+      'docs-only change is light even when it mentions a risky word');
+    eq(tier(file('src/a.test.ts', '+expect(secret)') + file('docs/x.md', '+y')).tier, 'light', 'tests plus docs is light');
+    eq(tier(file('.github/workflows/ci.yml', '+  run: x')), { tier: 'strong', reason: 'risky path: .github/workflows/ci.yml' },
+      'a workflow change is strong and names the path');
+    eq(tier(file('src/auth/session.ts', '+x')).tier, 'strong', 'an auth path is strong');
+    eq(tier(file('supabase/migrations/001.sql', '+create table t ();')).tier, 'strong', 'a SQL migration is strong');
+    eq(tier(file('src/api/plan.ts', '+  const permission = await check()')), { tier: 'strong', reason: 'risky change in src/api/plan.ts' },
+      'a risky changed line in an ordinary file is strong, and the reason names the file, not the line');
+    eq(tier(file('src/api/plan.ts', ' const permission = 1', '+const width = 2')),
+      { tier: 'light', reason: 'no risky paths or lines' }, 'a risky word only in an unchanged context line does not count');
+    eq(tier(file('src/ui/board.tsx', '+gap: 1rem;')), { tier: 'light', reason: 'no risky paths or lines' }, 'ordinary code is light');
+    const big = file('src/ui/board.tsx', `+${'x'.repeat(config.routing.strongAboveBytes)}`);
+    eq(tier(big), { tier: 'strong', reason: `diff over ${config.routing.strongAboveBytes} bytes` }, 'a large ordinary diff is strong');
+    eq(tier(''), { tier: 'light', reason: 'no risky paths or lines' }, 'an empty diff is light');
+    eq(tier(file('src/a.ts', '+++secretCount;')).tier, 'strong', 'an added line starting with ++ is a changed line, not a file header');
+    const { lightModels, ...noLight } = config;
+    eq(chooseTier(file('src/auth.ts', '+x'), noLight), { tier: 'strong', reason: '' },
+      'without lightModels every review uses models[vendor] and says nothing about tiers');
+    eq(modelFor('openai', 'light', config), 'gpt-6.1-terra', 'light tier, vendor with a light model');
+    eq(modelFor('xai', 'light', config), config.models.xai, 'light tier, vendor without one: its only model');
+    eq(modelFor('openai', 'strong', config), 'gpt-6.1-sol', 'strong tier: the strong model');
   }
 
   // ── vendor detection from trailers ──────────────────────────────────────
