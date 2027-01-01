@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.1 — 2027-01-01
 
 - `cross-model-review`: the Anthropic request is streamed, with its own output limit (`anthropicMaxOutputTokens`, 64000, up from 16000) and request timeout (`timeouts.anthropicMs`, 20 minutes), so thinking no longer uses up the limit on large diffs. Job `timeout-minutes` 35 -> 45. An error event, malformed data or a stream that ends before `message_stop` fails as a vendor failure; anything but `end_turn` still fails. The log shows Anthropic's stop reason and token usage. OpenAI, xAI, models, effort, vendor exclusion, diff cap and verdict are unchanged. A consumer `config-path` config without the new keys keeps `maxOutputTokens` and `vendorMs`.
 
