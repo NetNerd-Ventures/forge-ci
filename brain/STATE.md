@@ -27,6 +27,9 @@ Wiki: `LLM Wiki/Projects/software-development-factory.md` (Obsidian `[[Projects/
 
 ## In flight
 
+- `fix/anthropic-review-max-tokens` (local, not pushed): Anthropic review streams with a 64000
+  output limit. Not yet run against the live API; after release, confirm a ~150 KB diff ends
+  `end_turn` and read the logged token usage.
 - 1.5.0 live gate (human): on a handoff consumer, touched units go green `READY <url>`,
   a failed deploy goes red with its log URL, untouched units show `SKIPPED`. Before using
   `require-staging-deployment: true`, `forge-ci-app` needs *Deployments: read*.

@@ -174,6 +174,10 @@ function validateConfig(cfg) {
   }
   if (!Number.isInteger(cfg.diffCapBytes) || cfg.diffCapBytes <= 0) throw new Error('config: diffCapBytes must be a positive integer');
   if (!Number.isInteger(cfg.maxOutputTokens) || cfg.maxOutputTokens <= 0) throw new Error('config: maxOutputTokens must be a positive integer');
+  // Optional: a consumer config without them keeps maxOutputTokens and vendorMs.
+  for (const [name, n] of [['anthropicMaxOutputTokens', cfg.anthropicMaxOutputTokens], ['timeouts.anthropicMs', cfg.timeouts?.anthropicMs]]) {
+    if (n !== undefined && (!Number.isInteger(n) || n <= 0)) throw new Error(`config: ${name} must be a positive integer`);
+  }
   for (const k of ['vendorMs', 'githubMs']) {
     if (!Number.isInteger(cfg.timeouts?.[k]) || cfg.timeouts[k] <= 0) throw new Error(`config: timeouts.${k} must be a positive integer`);
   }
@@ -512,6 +516,7 @@ function requestFor(vendor, { model, system, user, maxTokens, key }) {
       body: {
         model,
         max_tokens: maxTokens,
+        stream: true,
         system,
         messages: [{ role: 'user', content: user }],
         output_config: { format: { type: 'json_schema', schema: REVIEW_SCHEMA } },
@@ -548,6 +553,65 @@ function requestFor(vendor, { model, system, user, maxTokens, key }) {
     };
   }
   throw new Error(`unknown vendor ${vendor}`);
+}
+
+/**
+ * Reads a Messages API SSE stream into the shape extractText takes
+ * ({ stop_reason, content }). Event flow per
+ * https://platform.claude.com/docs/en/build-with-claude/streaming (2027-01-01).
+ * Fails closed: an error event, malformed data, a delta for a block that never
+ * started, an unclosed block or a stream that ends before message_stop throws.
+ * Other event and delta types (ping, thinking) are ignored. Logs token usage
+ * and stop reason on every outcome; nothing from the reply's content.
+ */
+export async function readAnthropicStream(body) {
+  const blocks = new Map(); // index -> { type, text, open }
+  const usage = {};
+  let stopReason = null;
+  const addUsage = (u) => Object.assign(usage, u);
+  const handle = (raw) => {
+    const data = raw.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n');
+    if (!data) return false;
+    let e;
+    try {
+      e = JSON.parse(data);
+    } catch {
+      throw new Error('anthropic: malformed event data in stream'); // the parser's message would quote content
+    }
+    if (e.type === 'error') throw new Error(`anthropic: stream error ${e.error?.type}: ${String(e.error?.message).slice(0, 300)}`);
+    if (e.type === 'message_start') addUsage(e.message?.usage);
+    else if (e.type === 'content_block_start') blocks.set(e.index, { type: e.content_block?.type, text: e.content_block?.text || '', open: true });
+    else if (e.type === 'content_block_delta' || e.type === 'content_block_stop') {
+      const block = blocks.get(e.index);
+      if (!block?.open) throw new Error(`anthropic: ${e.type} for block ${Number(e.index)}, which is not open`);
+      if (e.type === 'content_block_stop') block.open = false;
+      else if (e.delta?.type === 'text_delta') block.text += e.delta.text;
+    } else if (e.type === 'message_delta') {
+      stopReason = e.delta?.stop_reason ?? stopReason;
+      addUsage(e.usage); // cumulative
+    }
+    return e.type === 'message_stop';
+  };
+  try {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for await (const chunk of body) {
+      // CR is only ever a line ending here: JSON escapes it inside strings.
+      buffer += decoder.decode(chunk, { stream: true }).replace(/\r/g, '');
+      const events = buffer.split('\n\n');
+      buffer = events.pop();
+      for (const raw of events) {
+        if (!handle(raw)) continue;
+        const content = [...blocks.values()];
+        if (content.some((b) => b.open)) throw new Error('anthropic: message_stop with an unfinished content block');
+        return { stop_reason: stopReason, content };
+      }
+    }
+    throw new Error('anthropic: stream ended before message_stop');
+  } finally {
+    const count = (n) => (Number.isInteger(n) ? n : 'unknown');
+    console.log(`anthropic: stop_reason ${stopReason}; usage input_tokens=${count(usage.input_tokens)} output_tokens=${count(usage.output_tokens)} thinking_tokens=${count(usage.output_tokens_details?.thinking_tokens)}`);
+  }
 }
 
 /** Pulls the JSON text out of a vendor reply, or throws on a non-complete stop. */
@@ -608,28 +672,35 @@ async function callVendor(vendor, config, prompt, tier) {
   const key = process.env[KEY_ENV[vendor]];
   if (!key) throw new Error(`${vendor}: ${KEY_ENV[vendor]} is not set`);
   const model = modelFor(vendor, tier, config);
-  const req = requestFor(vendor, { model, ...prompt, maxTokens: config.maxOutputTokens, key });
+  // Anthropic alone has its own limits: it streams, and its thinking counts against max_tokens.
+  const anthropic = vendor === 'anthropic';
+  const maxTokens = (anthropic && config.anthropicMaxOutputTokens) || config.maxOutputTokens;
+  const timeoutMs = (anthropic && config.timeouts.anthropicMs) || config.timeouts.vendorMs;
+  const req = requestFor(vendor, { model, ...prompt, maxTokens, key });
   let res;
   let text;
+  let data;
   try {
     res = await fetch(req.url, {
       method: 'POST', headers: req.headers, body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(config.timeouts.vendorMs),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    text = await res.text();
+    if (anthropic && res.ok) data = await readAnthropicStream(res.body);
+    else text = await res.text();
   } catch (err) {
-    const why = err.name === 'TimeoutError' ? `timed out after ${config.timeouts.vendorMs} ms` : err.message;
+    const why = err.name === 'TimeoutError' ? `timed out after ${timeoutMs} ms` : err.message;
     throw new Error(`${vendor}: request to ${req.url} failed: ${why}`);
   }
   if (!res.ok) {
     // Vendor error bodies carry no secrets, but cap them so a stray HTML page does not flood the log.
     throw new Error(`${vendor}: HTTP ${res.status} from ${req.url}: ${text.slice(0, 500)}`);
   }
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error(`${vendor}: non-JSON HTTP body: ${text.slice(0, 200)}`);
+  if (!data) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`${vendor}: non-JSON HTTP body: ${text.slice(0, 200)}`);
+    }
   }
   return { model, review: parseReview(vendor, extractText(vendor, data)) };
 }
