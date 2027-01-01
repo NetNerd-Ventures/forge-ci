@@ -24,7 +24,12 @@
     "  vendor outage fails the check rather than passing it silently.",
     "diffCapBytes: `git diff origin/staging...HEAD` larger than this is refused",
     "  without a model call.",
-    "timeouts: per-request fetch timeouts in ms. vendorMs bounds one model call",
+    "maxOutputTokens: output limit per model call. anthropicMaxOutputTokens",
+    "  replaces it for Anthropic, whose thinking counts against the limit and",
+    "  whose request is streamed (claude-opus-5 allows 128000, looked up",
+    "  2027-01-01: https://platform.claude.com/docs/en/models/opus-5/overview).",
+    "timeouts: per-request fetch timeouts in ms. anthropicMs replaces vendorMs",
+    "  for Anthropic and bounds the whole stream. vendorMs bounds one model call",
     "  (a 150 KB diff at a slow vendor can take minutes); githubMs bounds one",
     "  REST call for the sticky comment. The job's timeout-minutes is the",
     "  outer bound."
@@ -62,8 +67,10 @@
   },
   "diffCapBytes": 153600,
   "maxOutputTokens": 16000,
+  "anthropicMaxOutputTokens": 64000,
   "timeouts": {
     "vendorMs": 600000,
+    "anthropicMs": 1200000,
     "githubMs": 30000
   }
 }

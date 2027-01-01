@@ -67,10 +67,10 @@ jobs:
   review:
     name: ${{ inputs.fail-closed && github.event_name == 'pull_request' && github.event.pull_request.draft && 'cross-model review (draft, not reviewed)' || 'cross-model review' }}
     runs-on: ubuntu-latest
-    # Outer bound above the worst-case vendor chain (three vendors at the
-    # config's per-request timeout); the per-request timeouts are in the
-    # config.
-    timeout-minutes: 35
+    # Outer bound above the worst-case vendor chain (two vendors at
+    # timeouts.vendorMs and Anthropic at timeouts.anthropicMs); the
+    # per-request timeouts are in the config.
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write

@@ -98,7 +98,7 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
   eq(Object.keys(config.models).sort(), ['anthropic', 'openai', 'xai'], 'one model id per vendor');
   eq(config.models.anthropic, 'claude-opus-5', 'the Anthropic id is the exact string, no date suffix');
   eq(config.diffCapBytes, 150 * 1024, 'the diff cap is 150 KB');
-  eq(config.timeouts, { vendorMs: 600000, githubMs: 30000 }, 'vendor and GitHub fetch timeouts live in the config');
+  eq(config.timeouts, { vendorMs: 600000, anthropicMs: 1200000, githubMs: 30000 }, 'vendor and GitHub fetch timeouts live in the config');
   eq(config.authors.anthropic, ['anthropic.com'], 'Anthropic trailers are matched by domain');
   eq(config.authors.openai, ['openai.com'], 'the OpenAI domain is a documented assumption, config-driven');
   for (const v of ['anthropic', 'openai', 'xai']) {
@@ -561,6 +561,100 @@ const HUMAN_NO_TRAILER = 'other-dev@example.com\n';
     });
     const sys = Number((r.stdout.match(/system (\d+) chars/) || [])[1]);
     eq(r.status === 0 && r.stdout.includes('rules from:      AGENTS.md') && sys > 5000, true, 'dry-run: rules are read from the base commit, not the PR head or the working tree');
+  }
+
+  // ── Anthropic streaming ─────────────────────────────────────────────────
+
+  {
+    eq([config.maxOutputTokens, config.anthropicMaxOutputTokens], [16000, 64000], 'only Anthropic gets the larger output limit');
+    eq([config.timeouts.vendorMs, config.timeouts.anthropicMs], [600000, 1200000], 'only Anthropic gets the longer request timeout');
+    const job = Number(fs.readFileSync(path.join(ROOT, '.github/workflows/cross-model-review.yml'), 'utf8').match(/^ {4}timeout-minutes: (\d+)$/m)[1]);
+    eq(job * 60000 >= 2 * config.timeouts.vendorMs + config.timeouts.anthropicMs + 5 * 60000, true,
+      'the job outlasts the longest vendor chain with five minutes to spare');
+
+    const good = JSON.stringify({ findings: [], would_do_differently: 'caf\u00e9 SECRET-CONTENT' });
+    const ev = (type, data = {}) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const start = ev('message_start', { message: { content: [], stop_reason: null, usage: { input_tokens: 11, output_tokens: 1 } } });
+    const body = ev('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } })
+      + ev('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'sig' } })
+      + ev('content_block_stop', { index: 0 })
+      + ev('ping')
+      + ev('content_block_start', { index: 1, content_block: { type: 'text', text: '' } })
+      + ev('content_block_delta', { index: 1, delta: { type: 'text_delta', text: good.slice(0, 7) } })
+      + ev('some_future_event')
+      + ev('content_block_delta', { index: 1, delta: { type: 'text_delta', text: good.slice(7) } })
+      + ev('content_block_stop', { index: 1 });
+    const stop = (reason) => ev('message_delta', { delta: { stop_reason: reason }, usage: { output_tokens: 42, output_tokens_details: { thinking_tokens: 30 } } });
+    const end = ev('message_stop');
+
+    const saved = { fetch: globalThis.fetch, key: process.env.ANTHROPIC_API_KEY, log: console.log, error: console.error };
+    process.env.ANTHROPIC_API_KEY = 'SECRET-KEY';
+    const run = async (sse, { size = Infinity, status = 200, broken = false, cfg = config } = {}) => {
+      const out = { logs: [] };
+      globalThis.fetch = async (url, init) => {
+        out.sent = JSON.parse(init.body);
+        const bytes = Buffer.from(sse);
+        return {
+          ok: status === 200, status, text: async () => sse,
+          body: (async function* chunks() {
+            for (let i = 0; i < bytes.length; i += size) yield new Uint8Array(bytes.subarray(i, i + size));
+            if (broken) throw new TypeError('terminated');
+          }()),
+        };
+      };
+      console.log = console.error = (line) => out.logs.push(String(line));
+      try {
+        out.result = await review(['anthropic'], cfg, { system: 's', user: 'u' }, ['anthropic'], []);
+      } catch (err) {
+        out.error = err.message;
+      } finally {
+        console.log = saved.log;
+        console.error = saved.error;
+      }
+      return out;
+    };
+    try {
+      const ok = await run(start + body + stop('end_turn') + end);
+      eq([ok.sent.stream, ok.sent.max_tokens, ok.sent.model, Object.keys(ok.sent).sort()],
+        [true, 64000, 'claude-opus-5', ['max_tokens', 'messages', 'model', 'output_config', 'stream', 'system']],
+        'Anthropic is streamed with its own limit; no new thinking or effort settings');
+      eq(ok.result?.review, JSON.parse(good), 'a streamed review is assembled from its text deltas');
+      eq(ok.logs, ['anthropic: stop_reason end_turn; usage input_tokens=11 output_tokens=42 thinking_tokens=30'], 'usage and stop reason are logged, nothing else');
+      for (const size of [1, 7]) {
+        const split = await run((start + body + stop('end_turn') + end).replace(/\n/g, '\r\n'), { size });
+        eq(split.result?.review, JSON.parse(good), `chunks of ${size} bytes (split lines, CRLF, UTF-8) assemble the same review`);
+      }
+      const old = { ...config, anthropicMaxOutputTokens: undefined };
+      eq((await run(start + body + stop('end_turn') + end, { cfg: old })).sent.max_tokens, 16000, 'a config without the Anthropic limit keeps maxOutputTokens');
+
+      const bad = [
+        ['max_tokens', start + body + stop('max_tokens') + end, /stop_reason max_tokens/],
+        ['refusal', start + body + stop('refusal') + end, /stop_reason refusal/],
+        ['no stop reason', start + body + end, /stop_reason (null|undefined)/],
+        ['truncated before message_stop', start + body + stop('end_turn'), /ended before message_stop/],
+        ['truncated mid-block', start + body.slice(0, -90), /ended before message_stop/],
+        ['empty stream', '', /ended before message_stop/],
+        ['error event', start + body + ev('error', { error: { type: 'overloaded_error', message: 'Overloaded' } }) + end, /overloaded_error: Overloaded/],
+        ['error event after end_turn', start + body + stop('end_turn') + ev('error', { error: { type: 'api_error', message: 'x' } }) + end, /api_error/],
+        ['malformed event', start + 'event: content_block_delta\ndata: {"text": SECRET-CONTENT\n\n' + end, /malformed/],
+        ['delta for a block never started', start + ev('content_block_delta', { index: 3, delta: { type: 'text_delta', text: 'x' } }) + stop('end_turn') + end, /block 3/],
+        ['block never closed', start + body.replace(ev('content_block_stop', { index: 1 }), '') + stop('end_turn') + end, /unfinished content block/],
+      ];
+      for (const [name, sse, re] of bad) {
+        const r = await run(sse);
+        eq([r.result, re.test(r.error || '')], [undefined, true], `${name}: fails closed (${r.error})`);
+        eq(r.logs.some((l) => l.startsWith('anthropic: stop_reason ')), true, `${name}: usage and stop reason are still logged`);
+        eq(/SECRET/.test(r.logs.join('\n') + r.error), false, `${name}: no key or content in the log or the error`);
+      }
+      const cut = await run(start + body, { broken: true });
+      eq([cut.result, /request to .* failed: terminated/.test(cut.error || '')], [undefined, true], 'a dropped connection fails closed');
+      const http = await run('{"error":{"type":"overloaded_error"}}', { status: 529 });
+      eq(/HTTP 529/.test(http.error || ''), true, 'an HTTP error is reported as before');
+    } finally {
+      globalThis.fetch = saved.fetch;
+      if (saved.key === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = saved.key;
+    }
   }
 
   // ── model tier: the call, the comment, the summary, the dry run ─────────
